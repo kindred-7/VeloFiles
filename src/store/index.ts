@@ -11,6 +11,7 @@ export * from "./shortcuts";
 export * from "./smartCollections";
 export * from "./tabs";
 export * from "./tags";
+export * from "./tidyRules";
 export * from "./directoryWatch";
 export * from "./updater";
 export * from "./windows";

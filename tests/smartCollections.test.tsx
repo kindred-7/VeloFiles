@@ -92,3 +92,61 @@ test("Smart Collections are opt-in: hidden by default, enabled via Settings, and
     FileSystem.deleteEntries([fixture]);
   }
 });
+
+test("Folder Auto-Tidy banner previews Dry-Run plan, skips unchecked items, applies tidy, and undoes atomically with Ctrl+Z", async () => {
+  const fixture = makeTempFixture("tidy");
+  try {
+    FileSystem.writeTextFile(`${fixture}\\installer_a.exe`, "exe-a");
+    FileSystem.writeTextFile(`${fixture}\\installer_b.exe`, "exe-b");
+    FileSystem.writeTextFile(`${fixture}\\keep.txt`, "keep");
+
+    const customTidyRules = [
+      {
+        id: "e2e-tidy-exe",
+        name: "Sort EXE",
+        enabled: true,
+        targetFolder: fixture,
+        recursive: false,
+        maxDepth: 1,
+        matchMode: "all",
+        conditions: [{ id: "tc1", field: "extension", op: "in", value: "exe" }],
+        action: { kind: "move", destTemplate: "SortedExe", conflictPolicy: "keepBoth" },
+      },
+    ];
+
+    const app = await open(APP_ENTRY, {
+      ...DESKTOP,
+      storage: {
+        "explorer.prefs.v1": JSON.stringify({ smartCollectionsEnabled: true }),
+        "explorer.tidyRules.v1": JSON.stringify(customTidyRules),
+      },
+    });
+    await app.waitFor("App.tsx");
+
+    // Navigate to fixture folder -> Auto-Tidy banner appears
+    await enterFolder(app, fixture);
+    await app.waitFor("installer_a.exe");
+    await app.waitFor("id:tidy-folder-banner");
+
+    // Open Dry-Run preview dialog -> uncheck installer_b.exe -> Apply Tidy
+    await app.press("id:tidy-banner-preview-btn");
+    await app.waitFor("id:tidy-dryrun-dialog");
+    await app.waitFor("id:tidy-plan-row-installer_a.exe");
+    await app.waitFor("id:tidy-plan-row-installer_b.exe");
+    await app.press("id:tidy-plan-row-installer_b.exe");
+    await app.press("id:tidy-dryrun-apply-btn");
+    await app.waitFor("id:tidy-dryrun-dialog", { state: "gone" });
+
+    // installer_a.exe moved into SortedExe/, installer_b.exe remained in fixture
+    await app.waitFor("SortedExe");
+    await app.waitFor("installer_b.exe");
+    expect(await app.count("installer_a.exe")).toBe(0);
+
+    // Ctrl+Z atomically restores installer_a.exe and removes empty SortedExe/ folder
+    await app.keyboard.press("mod+z");
+    await app.waitFor("installer_a.exe");
+    await app.waitFor("SortedExe", { state: "gone" });
+  } finally {
+    FileSystem.deleteEntries([fixture]);
+  }
+});

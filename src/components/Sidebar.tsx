@@ -17,6 +17,8 @@ import {
   quickLookEntry,
   settingsOpen,
   smartCollectionDialog,
+  tidyDryRunDialog,
+  tidyRuleDialog,
   TRASH_VIEW_PATH,
   windowBackdrop,
 } from "../store";
@@ -48,6 +50,8 @@ export function Sidebar() {
   const sidebarOverlaysIdle = () =>
     !activeDialog() &&
     !smartCollectionDialog() &&
+    !tidyDryRunDialog() &&
+    !tidyRuleDialog() &&
     !settingsOpen() &&
     !quickLookEntry() &&
     !propertiesEntry() &&

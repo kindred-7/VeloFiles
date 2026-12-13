@@ -83,6 +83,7 @@ jobs:
             "src/components/file-list/listSources.test.tsx",
             "src/store/actions.test.tsx",
             "src/store/smartCollections.test.tsx",
+            "src/store/tidyRules.test.tsx",
             "src/store/updater.test.tsx"
           )
           foreach ($suite in $unitSuites) {

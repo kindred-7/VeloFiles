@@ -15,6 +15,7 @@ import { localizeNativeError, t } from "../i18n";
 import { logError } from "../logger";
 import { is3mfPath, isArchiveView, isBrowsableArchivePath } from "../archivePath";
 import { clearAllArchivePasswords } from "./archivePasswords";
+import type { TagColor } from "./tags";
 import { cleanupFolderSizeJobs } from "./folderSizes";
 import { cleanupGitStatusJobs } from "./gitStatus";
 import {
@@ -69,10 +70,18 @@ export interface ShowNoticeOptions {
   durationMs?: number;
 }
 
+export interface TidyTagUndoOp {
+  path: string;
+  color: TagColor;
+  added: boolean;
+}
+
 export interface UndoRecord {
-  kind: TransferKind | "rename";
+  kind: TransferKind | "rename" | "tidy";
   pairs: TransferPair[];
   label: string;
+  tagOps?: TidyTagUndoOp[];
+  createdDirs?: string[];
 }
 
 export type ConflictChoice = "overwrite" | "skip" | "keepBoth" | "cancel";

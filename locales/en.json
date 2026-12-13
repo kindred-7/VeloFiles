@@ -1365,7 +1365,14 @@
       "maxResultsA11y": "Limit smart collection queries to %{count} results",
       "manageTitle": "Manage collections",
       "manageDesc": "Create custom multi-folder rules or restore the built-in starter presets.",
-      "countBadge": "%{count} collections"
+      "countBadge": "%{count} collections",
+      "tidyBannerTitle": "Show Auto-Tidy banner in matched folders",
+      "tidyBannerDesc": "Display a compact banner at the top of folders when enabled tidy rules match unorganized files.",
+      "tidyBannerA11y": "Show Auto-Tidy banner in folders with matching rules",
+      "tidyRulesTitle": "Folder Auto-Tidy Rules",
+      "tidyRulesDesc": "Organize folders on demand with Dry-Run previews and atomic Ctrl+Z batch undo.",
+      "tidyRulesCount": "%{count} rules",
+      "tidyRulesEmpty": "No folder tidy rules configured yet."
     }
   },
   "actions": {
@@ -1659,6 +1666,103 @@
       "regexInvalid": "Invalid regex: %{detail}",
       "extensionEmpty": "Please enter at least one file extension (e.g. pdf, docx).",
       "notFound": "Smart collection no longer exists."
+    }
+  },
+  "tidyRules": {
+    "newRule": "New Tidy Rule",
+    "editRule": "Edit rule",
+    "resetDefaults": "Restore default rules",
+    "previewPlan": "Preview plan",
+    "tidyNow": "Tidy now",
+    "manageRulesShort": "Rules",
+    "bannerMatches": "%{count} item(s) ready to tidy",
+    "tempSkippedBadge": "%{count} active download skipped",
+    "histBatch": "tidy %{count} item(s) in %{folder}",
+    "execSuccessUndoable": "Tidied %{count} item(s). Press Ctrl+Z to undo.",
+    "execSuccess": "Tidied %{count} item(s).",
+    "execPartial": "Tidied %{count} item(s), %{failed} failed.",
+    "execFailed": "Tidy failed: %{error}",
+    "presets": {
+      "downloadsInstallers": "Sort Download Installers",
+      "downloadsArchives": "Sort Download Archives",
+      "downloadsImages": "Sort Download Images",
+      "downloadsDocs": "Sort Download Documents",
+      "downloads3d": "Sort 3D Models"
+    },
+    "actionKinds": {
+      "move": "Move",
+      "tag": "Tag",
+      "rename": "Rename",
+      "extract": "Extract",
+      "trash": "Recycle Bin"
+    },
+    "actionSummary": {
+      "move": "Move to %{dest}",
+      "tag": "Add %{color} tag",
+      "rename": "Rename to %{template}",
+      "extract": "Extract to %{dest}",
+      "extractAndTrash": "Extract to %{dest} and recycle archive",
+      "trash": "Move to Recycle Bin"
+    },
+    "conflict": {
+      "keepBoth": "Keep both",
+      "skip": "Skip existing",
+      "overwrite": "Overwrite"
+    },
+    "dryRun": {
+      "title": "Tidy Preview — %{folder}",
+      "desc": "Review every planned file action before applying. Uncheck any item to skip it.",
+      "scanning": "Evaluating tidy rules…",
+      "emptyTitle": "Folder is already tidy",
+      "emptyDesc": "No files currently match enabled tidy rules in this folder.",
+      "summary": "%{selected} of %{total} item(s) selected",
+      "selectAll": "Select all",
+      "deselectAll": "Deselect all",
+      "applyBtn": "Apply Tidy (%{count})",
+      "conflictExists": "Exists",
+      "conflictSkip": "Exists · Skip",
+      "undoHint": "Move, rename, and tag changes are recorded as a single atomic Ctrl+Z undo step."
+    },
+    "editor": {
+      "createTitle": "New Folder Tidy Rule",
+      "editTitle": "Edit Folder Tidy Rule",
+      "description": "Define conditions and an action to organize files inside a target folder on demand.",
+      "nameLabel": "Rule name",
+      "namePlaceholder": "e.g. Archive old installers",
+      "enabledLabel": "Enabled",
+      "targetFolderTitle": "Target folder",
+      "browse": "Browse…",
+      "pickFolderTitle": "Select target folder for Tidy Rule",
+      "pickDestFolderTitle": "Select destination folder to move files into",
+      "actionTitle": "Action",
+      "destTemplateLabel": "Move files into folder",
+      "destTemplateHint": "Enter a subfolder name (e.g. Installers), an absolute path, or pick an auto-grouping rule below.",
+      "destTemplatePlaceholder": "e.g. Installers, {category}, or D:\\Archive\\{year}",
+      "renameTemplateLabel": "New filename pattern",
+      "renameTemplateHint": "The original file extension is preserved automatically. Use {name} for the original filename.",
+      "extractDestLabel": "Extract into folder",
+      "extractDestHint": "Subfolder created inside the archive's folder (use {name} for a folder matching the archive name).",
+      "templatesLabel": "Quick rules",
+      "previewExample": "Example",
+      "tplCategory": "By File Type",
+      "tplYearMonth": "By Year-Month",
+      "tplCategoryYearMonth": "Type / Year-Month",
+      "tplExt": "By Extension",
+      "tplRenameYearMonth": "YYYY-MM_Name",
+      "tplRenameDate": "YYYY-MM-DD_Name",
+      "tplRenameCategory": "Type_Name",
+      "tplExtractSameName": "Archive Name Folder",
+      "tplExtractCategory": "Type / Archive Name",
+      "conflictLabel": "If destination exists",
+      "pickTagColor": "Tag color",
+      "trashArchiveAfter": "Move source archive to Recycle Bin after extracting",
+      "trashSafetyNote": "Matched items are safely moved to the Windows Recycle Bin (never permanently deleted)."
+    },
+    "errors": {
+      "nameRequired": "Please enter a name for this tidy rule.",
+      "folderRequired": "Please select a target folder.",
+      "destRequired": "Please enter a destination folder or template.",
+      "renameTemplateRequired": "Please enter a filename template."
     }
   }
 }

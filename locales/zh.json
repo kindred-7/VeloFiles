@@ -1365,7 +1365,14 @@
       "maxResultsA11y": "限制智能合集单次查询最多返回 %{count} 项",
       "manageTitle": "管理智能合集",
       "manageDesc": "新建自定义多目录规则，或一键恢复开箱默认预设。",
-      "countBadge": "共 %{count} 个合集"
+      "countBadge": "共 %{count} 个合集",
+      "tidyBannerTitle": "在匹配规则的目录顶部显示整理条",
+      "tidyBannerDesc": "当目录中存在命中已启用整理规则的文件时，在列表顶部展示轻量预览与一键整理入口。",
+      "tidyBannerA11y": "在命中规则的目录顶部显示自动整理提示条",
+      "tidyRulesTitle": "文件夹自动整理规则",
+      "tidyRulesDesc": "按需一键整理文件夹，支持执行前 Dry-Run 预览与 Ctrl+Z 整批原子撤销。",
+      "tidyRulesCount": "共 %{count} 条规则",
+      "tidyRulesEmpty": "尚未配置文件夹整理规则。"
     }
   },
   "actions": {
@@ -1659,6 +1666,103 @@
       "regexInvalid": "正则表达式无效：%{detail}",
       "extensionEmpty": "请至少填写一个扩展名（如 pdf, docx）。",
       "notFound": "该智能合集已不存在。"
+    }
+  },
+  "tidyRules": {
+    "newRule": "新建整理规则",
+    "editRule": "编辑规则",
+    "resetDefaults": "恢复默认规则",
+    "previewPlan": "预览方案",
+    "tidyNow": "一键整理",
+    "manageRulesShort": "规则",
+    "bannerMatches": "有 %{count} 项可自动整理",
+    "tempSkippedBadge": "已跳过 %{count} 个下载中文件",
+    "histBatch": "整理 %{folder} 中的 %{count} 个项目",
+    "execSuccessUndoable": "已整理 %{count} 个项目，按 Ctrl+Z 可整批撤销。",
+    "execSuccess": "已整理 %{count} 个项目。",
+    "execPartial": "已整理 %{count} 个项目，%{failed} 项失败。",
+    "execFailed": "整理失败：%{error}",
+    "presets": {
+      "downloadsInstallers": "归类下载安装包",
+      "downloadsArchives": "归类下载压缩包",
+      "downloadsImages": "归类下载图片",
+      "downloadsDocs": "归类下载文档",
+      "downloads3d": "归类 3D 模型"
+    },
+    "actionKinds": {
+      "move": "移动归档",
+      "tag": "打标签",
+      "rename": "模板重命名",
+      "extract": "自动解压",
+      "trash": "移入回收站"
+    },
+    "actionSummary": {
+      "move": "移动到 %{dest}",
+      "tag": "添加%{color}标签",
+      "rename": "重命名为 %{template}",
+      "extract": "解压到 %{dest}",
+      "extractAndTrash": "解压到 %{dest} 并将源压缩包移入回收站",
+      "trash": "移入回收站"
+    },
+    "conflict": {
+      "keepBoth": "保留两者",
+      "skip": "跳过同名",
+      "overwrite": "覆盖目标"
+    },
+    "dryRun": {
+      "title": "整理方案预览 — %{folder}",
+      "desc": "执行前逐项确认将要发生的文件变更，可取消勾选跳过任意条目。",
+      "scanning": "正在评估整理规则…",
+      "emptyTitle": "当前目录已很整洁",
+      "emptyDesc": "该目录中没有匹配已启用整理规则的待处理文件。",
+      "summary": "已选中 %{selected} / %{total} 项",
+      "selectAll": "全选",
+      "deselectAll": "全不选",
+      "applyBtn": "执行整理 (%{count})",
+      "conflictExists": "目标已存在",
+      "conflictSkip": "已存在 · 跳过",
+      "undoHint": "移动、重命名与打标操作将合并为单条原子记录，按一次 Ctrl+Z 即可整批还原。"
+    },
+    "editor": {
+      "createTitle": "新建文件夹整理规则",
+      "editTitle": "编辑文件夹整理规则",
+      "description": "为指定文件夹配置筛选条件与执行动作，随时预览并一键整理。",
+      "nameLabel": "规则名称",
+      "namePlaceholder": "例如：归档旧安装包",
+      "enabledLabel": "启用规则",
+      "targetFolderTitle": "目标文件夹",
+      "browse": "浏览…",
+      "pickFolderTitle": "为整理规则选择目标文件夹",
+      "pickDestFolderTitle": "选择文件要移动到的目标目录",
+      "actionTitle": "执行动作",
+      "destTemplateLabel": "移动到哪个目录",
+      "destTemplateHint": "可填子文件夹名（如“安装包”）、完整路径（点右侧浏览），或点击下方快捷分类自动建目录。",
+      "destTemplatePlaceholder": "例如：安装包、{category} 或 D:\\归档\\{year}",
+      "renameTemplateLabel": "重命名格式",
+      "renameTemplateHint": "会自动保留原文件扩展名，{name} 代表原文件名。",
+      "extractDestLabel": "解压到哪个子目录",
+      "extractDestHint": "相对于压缩包所在目录创建子文件夹（{name} 表示与压缩包同名的文件夹）。",
+      "templatesLabel": "快捷分类",
+      "previewExample": "效果示例",
+      "tplCategory": "按文件类型",
+      "tplYearMonth": "按年月",
+      "tplCategoryYearMonth": "类型 / 年月",
+      "tplExt": "按扩展名",
+      "tplRenameYearMonth": "年月_原名",
+      "tplRenameDate": "年月日_原名",
+      "tplRenameCategory": "类型_原名",
+      "tplExtractSameName": "同名文件夹",
+      "tplExtractCategory": "类型 / 同名文件夹",
+      "conflictLabel": "同名冲突处理",
+      "pickTagColor": "标签颜色",
+      "trashArchiveAfter": "解压完成后将源压缩包移入回收站",
+      "trashSafetyNote": "命中的文件将安全移入 Windows 回收站，绝不静默永久删除。"
+    },
+    "errors": {
+      "nameRequired": "请填写整理规则名称。",
+      "folderRequired": "请选择一个目标文件夹。",
+      "destRequired": "请填写目标目录或路径模板。",
+      "renameTemplateRequired": "请填写重命名模板。"
     }
   }
 }

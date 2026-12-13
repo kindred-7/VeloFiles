@@ -148,6 +148,35 @@ export function toggleTagOnPaths(paths: readonly string[], color: TagColor) {
   persistTags(next);
 }
 
+/** Removes `color` from every path in `paths` that currently has it; returns removed count. */
+export function removeTagFromPaths(paths: readonly string[], color: TagColor): number {
+  if (paths.length === 0) return 0;
+  const cur = _tagMap();
+  const next: Record<string, TagEntryRecord> = { ...cur };
+  let removed = 0;
+
+  for (const rawPath of paths) {
+    const key = normalizeTagKey(rawPath);
+    const existing = next[key]?.tags;
+    if (!existing || !existing.includes(color)) continue;
+    const updated = existing.filter((c) => c !== color);
+    if (updated.length === 0) {
+      delete next[key];
+    } else {
+      next[key] = { path: next[key].path, tags: updated };
+    }
+    removed += 1;
+  }
+
+  if (removed === 0) return 0;
+  batch(() => {
+    _tagMap.set(next);
+    _tagsVersion.update((v) => v + 1);
+  });
+  persistTags(next);
+  return removed;
+}
+
 export function clearTagsOnPaths(paths: readonly string[]) {
   if (paths.length === 0) return;
   const cur = _tagMap();

@@ -219,6 +219,7 @@ interface SavedPrefs {
   smartCollectionsEnabled?: boolean;
   smartCollectionsMaxDepth?: number;
   smartCollectionsMaxResults?: number;
+  tidyBannerEnabled?: boolean;
   diskTreeMetric?: DiskTreeMetric | "age";
   diskTreeSort?: DiskTreeSort;
   diskTreeShowHidden?: boolean;
@@ -385,6 +386,7 @@ const _diskTreeEnabled = signal(false);
 const _smartCollectionsEnabled = signal(false);
 const _smartCollectionsMaxDepth = signal(4);
 const _smartCollectionsMaxResults = signal(2000);
+const _tidyBannerEnabled = signal(true);
 const _diskTreeMetric = signal<DiskTreeMetric>("size");
 const _diskTreeSort = signal<DiskTreeSort>("metric");
 const _diskTreeShowHidden = signal(true);
@@ -617,6 +619,7 @@ function persistPrefs() {
     smartCollectionsEnabled: _smartCollectionsEnabled(),
     smartCollectionsMaxDepth: _smartCollectionsMaxDepth(),
     smartCollectionsMaxResults: _smartCollectionsMaxResults(),
+    tidyBannerEnabled: _tidyBannerEnabled(),
     diskTreeMetric: _diskTreeMetric(),
     diskTreeSort: _diskTreeSort(),
     diskTreeShowHidden: _diskTreeShowHidden(),
@@ -841,6 +844,9 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
         _smartCollectionsMaxResults.set(
           Math.max(100, Math.min(10000, Math.round(saved.smartCollectionsMaxResults))),
         );
+      }
+      if (typeof saved.tidyBannerEnabled === "boolean") {
+        _tidyBannerEnabled.set(saved.tidyBannerEnabled);
       }
       if (saved.diskTreeMetric === "size" || saved.diskTreeMetric === "files") {
         _diskTreeMetric.set(saved.diskTreeMetric);
@@ -1167,6 +1173,7 @@ export const diskTreeEnabled = () => _diskTreeEnabled();
 export const smartCollectionsEnabled = () => _smartCollectionsEnabled();
 export const smartCollectionsMaxDepth = () => _smartCollectionsMaxDepth();
 export const smartCollectionsMaxResults = () => _smartCollectionsMaxResults();
+export const tidyBannerEnabled = () => _tidyBannerEnabled();
 export const diskTreeMetric = () => _diskTreeMetric();
 export const diskTreeSort = () => _diskTreeSort();
 export const diskTreeShowHidden = () => _diskTreeShowHidden();
@@ -1595,6 +1602,11 @@ export function setSmartCollectionsMaxDepth(depth: number) {
 
 export function setSmartCollectionsMaxResults(limit: number) {
   _smartCollectionsMaxResults.set(Math.max(100, Math.min(10000, Math.round(limit))));
+  persistPrefs();
+}
+
+export function setTidyBannerEnabled(enabled: boolean) {
+  _tidyBannerEnabled.set(enabled);
   persistPrefs();
 }
 

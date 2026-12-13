@@ -100,6 +100,7 @@ import { HomeView } from "./HomeView";
 import { ShellContextMenuHost } from "./ShellContextMenu";
 import { ArchiveHeaderBanner } from "./file-list/ArchiveHeaderBanner";
 import { SmartCollectionBanner } from "./file-list/SmartCollectionBanner";
+import { TidyFolderBanner } from "./file-list/TidyFolderBanner";
 import {
   COMPACT_LIST_COL_GAP,
   COMPACT_LIST_COL_WIDTH,
@@ -944,6 +945,14 @@ export function FileListView(props: {
           </If>
           <If when={isSmartView(state().path) && !paneIsGlobalSearch(pane())}>
             <SmartCollectionBanner path={state().path} pane={pane()} />
+          </If>
+          <If when={!isNonDirectoryPath(state().path) && !paneIsGlobalSearch(pane())}>
+            <TidyFolderBanner
+              path={state().path}
+              entryKey={entries()
+                .map((e) => e.name)
+                .join("\0")}
+            />
           </If>
           <If
             when={paneListingError(pane())}

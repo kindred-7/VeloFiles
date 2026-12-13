@@ -5,7 +5,7 @@ import { folderTitleFromPath } from "../format";
 import { localizeNativeError, t } from "../i18n";
 import { isArchiveView } from "../archivePath";
 import { invalidateFolderSizesForPaths } from "./folderSizes";
-import { migrateMovedTags } from "./tags";
+import { addTagToPaths, migrateMovedTags, removeTagFromPaths } from "./tags";
 import {
   activePane,
   bumpRefreshTick,
@@ -150,6 +150,31 @@ function executeTwoPhaseRenames(items: { from: string; toName: string }[]): Tran
   }
 }
 
+async function ensureParentDirs(filePath: string): Promise<void> {
+  const parent = FileSystem.parentDir(filePath);
+  if (!parent) return;
+  const existing = await FileSystem.statEntries([parent]);
+  if (existing.length > 0 && existing[0].isDir) return;
+  const chain: string[] = [];
+  let cur: string | null = parent;
+  while (cur) {
+    const found = await FileSystem.statEntries([cur]);
+    if (found.length > 0 && found[0].isDir) break;
+    chain.push(cur);
+    cur = FileSystem.parentDir(cur);
+  }
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const dir = chain[i];
+    const dirParent = FileSystem.parentDir(dir);
+    if (!dirParent) continue;
+    try {
+      FileSystem.createDir(dirParent, folderTitleFromPath(dir));
+    } catch {
+      // Directory may already exist
+    }
+  }
+}
+
 async function replayPair(
   kind: UndoRecord["kind"],
   pair: TransferPair,
@@ -168,6 +193,9 @@ async function replayPair(
   }
   const from = undo ? pair.to : pair.from;
   const to = undo ? pair.from : pair.to;
+  if (kind === "tidy") {
+    await ensureParentDirs(to);
+  }
   await FileSystem.moveExactAsync(from, to);
   return pair;
 }
@@ -193,6 +221,7 @@ async function replayHistory(direction: "undo" | "redo"): Promise<void> {
   let completed: TransferPair[] = [];
   let remaining: TransferPair[] = [];
   let failure: string | null = null;
+  let replayedTags = false;
 
   try {
     if (action.kind === "rename") {
@@ -220,31 +249,70 @@ async function replayHistory(direction: "undo" | "redo"): Promise<void> {
       if (completed.length > 0) {
         remaining = pending.slice(completed.length);
       }
+      if (action.kind === "tidy" && failure === null) {
+        if (action.tagOps && action.tagOps.length > 0) {
+          for (const op of action.tagOps) {
+            if (undo ? op.added : !op.added) {
+              removeTagFromPaths([op.path], op.color);
+            } else {
+              addTagToPaths([op.path], op.color);
+            }
+          }
+          replayedTags = true;
+        }
+        if (undo && action.createdDirs && action.createdDirs.length > 0) {
+          const sortedDirs = action.createdDirs
+            .slice()
+            .sort((a, b) => b.length - a.length);
+          for (const dir of sortedDirs) {
+            try {
+              const listing = await FileSystem.listDir(dir, true);
+              if (listing.entries.length === 0) {
+                await FileSystem.deleteEntriesAsync([dir]);
+              }
+            } catch {
+              // Ignore non-empty or already removed directories
+            }
+          }
+        }
+      }
     }
   } finally {
     if (isAsyncIo) endBackgroundTask(failure !== null);
     isReplayingHistory = false;
   }
 
-  if (completed.length > 0) {
+  if (completed.length > 0 || replayedTags) {
     if (undo) {
       completed.reverse();
       remaining.reverse();
     }
-    invalidateFolderSizesForPaths(completed.flatMap((pair) => [pair.from, pair.to]));
+    if (completed.length > 0) {
+      invalidateFolderSizesForPaths(completed.flatMap((pair) => [pair.from, pair.to]));
+    }
+    const buildRecord = (pairs: TransferPair[], keepMeta: boolean): UndoRecord =>
+      action.kind === "tidy"
+        ? {
+            kind: "tidy",
+            pairs,
+            label: action.label,
+            tagOps: keepMeta ? action.tagOps : undefined,
+            createdDirs: keepMeta ? action.createdDirs : undefined,
+          }
+        : historyRecord(action.kind, pairs);
     batch(() => {
       const next = stack.slice(0, -1);
-      if (remaining.length) next.push(historyRecord(action.kind, remaining));
+      if (remaining.length) next.push(buildRecord(remaining, false));
       source.set(next);
       target.update((items) => [
         ...items.slice(-(MAX_UNDO_STACK - 1)),
-        historyRecord(action.kind, completed),
+        buildRecord(completed, true),
       ]);
-      if (action.kind !== "copy") {
+      if (action.kind !== "copy" && completed.length > 0) {
         const moves = undo ? completed.map(({ from, to }) => ({ from: to, to: from })) : completed;
         migrateMovedTags(moves);
       }
-      if (action.kind !== "copy" || undo) {
+      if ((action.kind !== "copy" || undo) && completed.length > 0) {
         origin.tabs.removePathsFromSelection(completed.map((pair) => (undo ? pair.to : pair.from)));
       }
       if (action.kind === "rename") {
@@ -289,12 +357,12 @@ async function replayHistory(direction: "undo" | "redo"): Promise<void> {
   }
 }
 
-export function undoLastAction() {
-  void replayHistory("undo");
+export function undoLastAction(): Promise<void> {
+  return replayHistory("undo");
 }
 
-export function redoLastAction() {
-  void replayHistory("redo");
+export function redoLastAction(): Promise<void> {
+  return replayHistory("redo");
 }
 
 export function createFolder(name: string): string | null {
