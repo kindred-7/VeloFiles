@@ -150,3 +150,87 @@ test("Folder Auto-Tidy banner previews Dry-Run plan, skips unchecked items, appl
     FileSystem.deleteEntries([fixture]);
   }
 });
+
+test("Settings supports Auto-Watch toggle, JSON rule import/export dialog, and Audit Log one-click rollback", async () => {
+  const fixture = makeTempFixture("phase3");
+  try {
+    FileSystem.writeTextFile(`${fixture}\\doc_a.pdf`, "pdf-a");
+
+    const bundle = JSON.stringify({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      collections: [
+        {
+          id: "imp-col-1",
+          name: "Imported PDFs",
+          icon: "file-text",
+          roots: [fixture],
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [{ id: "ic1", field: "extension", op: "in", value: "pdf" }],
+        },
+      ],
+      tidyRules: [
+        {
+          id: "imp-rule-1",
+          name: "Imported PDF Tidy",
+          enabled: true,
+          autoWatch: true,
+          targetFolder: fixture,
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [{ id: "ir1", field: "extension", op: "in", value: "pdf" }],
+          action: { kind: "move", destTemplate: "ImportedDocs", conflictPolicy: "keepBoth" },
+        },
+      ],
+    });
+
+    const app = await open(APP_ENTRY, {
+      ...DESKTOP,
+      storage: {
+        "explorer.prefs.v1": JSON.stringify({ smartCollectionsEnabled: true }),
+      },
+    });
+    await app.waitFor("App.tsx");
+
+    // 1. Open Settings -> Smart Collections & Rules, enable Auto-Watch, and import a JSON bundle
+    await app.press("label:Settings");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-nav-smart");
+    await app.waitFor("id:settings-tidy-autowatch-toggle");
+    await app.press("id:settings-tidy-autowatch-toggle");
+
+    await app.press("id:settings-rules-import-btn");
+    await app.waitFor("id:smart-rules-transfer-dialog");
+    await app.type("id:rules-import-input", bundle);
+    await app.press("id:rules-import-commit-btn");
+    await app.waitFor("id:smart-rules-transfer-dialog", { state: "gone" });
+
+    // Imported Smart Collection appears in Sidebar & imported rule appears in Settings
+    await app.waitFor("id:sidebar-smart-imp-col-1");
+    await app.waitFor("id:settings-tidy-rule-imp-rule-1");
+
+    // 2. Navigate to fixture and click Tidy Now -> file moves into ImportedDocs/
+    await enterFolder(app, fixture);
+    await app.waitFor("id:tidy-folder-banner");
+    await app.press("id:tidy-banner-run-btn");
+    await app.waitFor("ImportedDocs");
+    expect(await app.count("doc_a.pdf")).toBe(0);
+
+    // 3. Open Settings -> Audit Log shows run with one-click Rollback -> restores doc_a.pdf!
+    await app.press("label:Settings");
+    await app.waitFor("id:settings-view");
+    await app.press("id:settings-nav-smart");
+    await app.waitFor("Rollback");
+    await app.press("label:Rollback >> nth=0");
+    await app.waitFor("Rolled back");
+
+    await enterFolder(app, fixture);
+    await app.waitFor("doc_a.pdf");
+    expect(await app.count("ImportedDocs")).toBe(0);
+  } finally {
+    FileSystem.deleteEntries([fixture]);
+  }
+});

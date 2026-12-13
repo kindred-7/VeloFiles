@@ -80,6 +80,35 @@ pub fn validate_smart_regex(pattern: &str, case_sensitive: bool) -> Result<(), S
     compile_regex(pattern, case_sensitive).map(|_| ())
 }
 
+/// Checks whether a local file is currently free of active OS write/read locks by other processes.
+///
+/// On Windows, opens the file with exclusive share mode (`dwShareMode = 0`) so browsers,
+/// downloaders, or media encoders still holding the file return `false`. Returns `true` for
+/// directories (which cannot be opened with exclusive file share flags).
+pub fn is_file_writable(path: &str) -> bool {
+    let p = Path::new(path);
+    let Ok(meta) = fs::metadata(p) else {
+        return false;
+    };
+    if meta.is_dir() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(p)
+            .is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        fs::OpenOptions::new().read(true).write(true).open(p).is_ok()
+    }
+}
+
 fn parse_extension_list(raw: &str) -> HashSet<String> {
     raw.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
         .map(|part| part.trim().trim_start_matches('.').to_ascii_lowercase())
@@ -758,6 +787,32 @@ mod tests {
         assert_eq!(res_recent.entries.len(), 8);
 
         let _ = Duration::from_secs(0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_file_writable_detects_unlocked_and_locked_files() {
+        let root = make_temp_dir("lock");
+        let file_path = root.join("sample.bin");
+        write_bytes(&file_path, 32);
+        let path_str = file_path.to_string_lossy().into_owned();
+
+        assert!(is_file_writable(&path_str));
+        assert!(!is_file_writable(&root.join("missing.bin").to_string_lossy()));
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _held = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&file_path)
+                .unwrap();
+            assert!(!is_file_writable(&path_str));
+        }
+
+        assert!(is_file_writable(&path_str));
         let _ = fs::remove_dir_all(&root);
     }
 }

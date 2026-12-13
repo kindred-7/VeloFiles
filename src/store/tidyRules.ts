@@ -23,7 +23,10 @@ import { pushUndo } from "./actionsHistory";
 import { invalidateFolderSizesForPaths } from "./folderSizes";
 import { smartCollectionsMaxResults } from "./prefs";
 import {
+  importSmartCollectionsData,
   nextConditionId,
+  smartCollections,
+  type SmartCollection,
   type SmartCondition,
 } from "./smartCollections";
 import {
@@ -38,6 +41,7 @@ import {
   hasTag,
   isTagColor,
   migrateMovedTags,
+  removeTagFromPaths,
   type TagColor,
 } from "./tags";
 
@@ -90,6 +94,8 @@ export interface TidyRule {
   name: string;
   presetNameKey?: TidyPresetNameKey;
   enabled: boolean;
+  /** Opt-in Hazel-style background auto-watch when global `tidyAutoWatchEnabled` is also ON. */
+  autoWatch?: boolean;
   targetFolder: string;
   recursive: boolean;
   maxDepth: number;
@@ -102,6 +108,7 @@ export interface TidyRule {
 export interface TidyRuleDraft {
   name: string;
   enabled: boolean;
+  autoWatch?: boolean;
   targetFolder: string;
   recursive: boolean;
   maxDepth: number;
@@ -131,6 +138,11 @@ export interface TidyPlan {
   elapsedMs: number;
 }
 
+export interface TidyExecutionOptions {
+  trigger?: "manual" | "auto";
+  checkWritable?: boolean;
+}
+
 export interface TidyExecutionResult {
   appliedCount: number;
   movedCount: number;
@@ -139,9 +151,40 @@ export interface TidyExecutionResult {
   extractedCount: number;
   trashedCount: number;
   skippedCount: number;
+  deferredLockedCount: number;
   undoable: boolean;
+  auditLogId?: string;
   errors: string[];
 }
+
+export interface TidyRunLogEntry {
+  id: string;
+  timestampMs: number;
+  trigger: "manual" | "auto";
+  folderPath: string;
+  appliedCount: number;
+  ruleNames: string[];
+  pairs: TransferPair[];
+  tagOps?: TidyTagUndoOp[];
+  createdDirs?: string[];
+  rolledBack?: boolean;
+}
+
+export interface SmartRulesBundle {
+  version: 1;
+  exportedAt: string;
+  collections: SmartCollection[];
+  tidyRules: TidyRule[];
+}
+
+export interface SmartRulesImportPreview {
+  valid: boolean;
+  collectionsCount: number;
+  tidyRulesCount: number;
+  error: string | null;
+}
+
+export type SmartRulesTransferDialogTab = "export" | "import" | null;
 
 export type TidyDryRunDialogState = {
   folderPath: string;
@@ -158,6 +201,8 @@ export type TidyRuleDialogState =
   | null;
 
 const TIDY_STORAGE_KEY = "explorer.tidyRules.v1";
+const TIDY_AUDIT_STORAGE_KEY = "explorer.tidyAudit.v1";
+const MAX_AUDIT_LOG_ENTRIES = 30;
 
 const TEMP_DOWNLOAD_EXTS = new Set<string>([
   "crdownload",
@@ -426,6 +471,7 @@ function sanitizeTidyRule(raw: unknown): TidyRule | null {
     name: obj.name.trim(),
     presetNameKey,
     enabled: typeof obj.enabled === "boolean" ? obj.enabled : true,
+    autoWatch: typeof obj.autoWatch === "boolean" ? obj.autoWatch : false,
     targetFolder: obj.targetFolder.trim(),
     recursive: typeof obj.recursive === "boolean" ? obj.recursive : false,
     maxDepth:
@@ -443,6 +489,29 @@ const _tidyRules = signal<TidyRule[]>(buildDefaultTidyRules());
 const _tidyRulesVersion = signal(0);
 const _dryRunDialog = signal<TidyDryRunDialogState>(null);
 const _ruleDialog = signal<TidyRuleDialogState>(null);
+const _auditLog = signal<TidyRunLogEntry[]>([]);
+const _transferDialog = signal<SmartRulesTransferDialogTab>(null);
+
+function persistAuditLog(list: TidyRunLogEntry[]) {
+  void Storage.setItem(TIDY_AUDIT_STORAGE_KEY, JSON.stringify(list)).catch(() => {});
+}
+
+void Storage.getItem(TIDY_AUDIT_STORAGE_KEY)
+  .then((raw) => {
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const clean = parsed.filter(
+      (item): item is TidyRunLogEntry =>
+        item &&
+        typeof item === "object" &&
+        typeof item.id === "string" &&
+        typeof item.folderPath === "string" &&
+        Array.isArray(item.pairs),
+    );
+    _auditLog.set(clean.slice(0, MAX_AUDIT_LOG_ENTRIES));
+  })
+  .catch(() => {});
 
 function persistTidyRules(list: TidyRule[]) {
   void Storage.setItem(TIDY_STORAGE_KEY, JSON.stringify(list)).catch(() => {});
@@ -467,6 +536,16 @@ export const tidyRules = () => _tidyRules();
 export const tidyRulesVersion = () => _tidyRulesVersion();
 export const tidyDryRunDialog = () => _dryRunDialog();
 export const tidyRuleDialog = () => _ruleDialog();
+export const tidyAuditLog = () => _auditLog();
+export const smartRulesTransferDialog = () => _transferDialog();
+
+export function openSmartRulesTransferDialog(tab: "export" | "import" = "export") {
+  _transferDialog.set(tab);
+}
+
+export function closeSmartRulesTransferDialog() {
+  _transferDialog.set(null);
+}
 
 export function getTidyRule(id: string | null | undefined): TidyRule | undefined {
   if (!id) return undefined;
@@ -481,6 +560,27 @@ export function tidyRulesForFolder(folderPath: string): TidyRule[] {
   const key = normalizePathKey(folderPath);
   if (!key) return [];
   return _tidyRules().filter((r) => r.enabled && normalizePathKey(r.targetFolder) === key);
+}
+
+export function autoWatchTidyRulesForFolder(folderPath: string): TidyRule[] {
+  const key = normalizePathKey(folderPath);
+  if (!key) return [];
+  return _tidyRules().filter(
+    (r) => r.enabled && Boolean(r.autoWatch) && normalizePathKey(r.targetFolder) === key,
+  );
+}
+
+export function autoWatchTargetFolders(): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const rule of _tidyRules()) {
+    if (!rule.enabled || !rule.autoWatch || !rule.targetFolder.trim()) continue;
+    const k = normalizePathKey(rule.targetFolder);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(rule.targetFolder);
+  }
+  return out;
 }
 
 export function formatTidyActionSummary(action: TidyAction): string {
@@ -539,6 +639,7 @@ export function createTidyRule(draft: TidyRuleDraft): TidyRule {
     id: generateTidyRuleId(draft.name),
     name: draft.name.trim(),
     enabled: draft.enabled,
+    autoWatch: Boolean(draft.autoWatch),
     targetFolder: draft.targetFolder.trim(),
     recursive: draft.recursive,
     maxDepth: Math.max(1, Math.min(8, Math.round(draft.maxDepth || 1))),
@@ -568,6 +669,7 @@ export function updateTidyRule(id: string, draft: TidyRuleDraft): TidyRule | und
     name: trimmedName,
     presetNameKey: keepPresetKey,
     enabled: draft.enabled,
+    autoWatch: Boolean(draft.autoWatch),
     targetFolder: draft.targetFolder.trim(),
     recursive: draft.recursive,
     maxDepth: Math.max(1, Math.min(8, Math.round(draft.maxDepth || 1))),
@@ -587,6 +689,15 @@ export function updateTidyRule(id: string, draft: TidyRuleDraft): TidyRule | und
 
 export function toggleTidyRuleEnabled(id: string, enabled: boolean): void {
   const next = _tidyRules().map((r) => (r.id === id ? { ...r, enabled } : r));
+  batch(() => {
+    _tidyRules.set(next);
+    _tidyRulesVersion.update((v) => v + 1);
+  });
+  persistTidyRules(next);
+}
+
+export function toggleTidyRuleAutoWatch(id: string, autoWatch: boolean): void {
+  const next = _tidyRules().map((r) => (r.id === id ? { ...r, autoWatch } : r));
   batch(() => {
     _tidyRules.set(next);
     _tidyRulesVersion.update((v) => v + 1);
@@ -837,6 +948,11 @@ export async function planFolderTidy(folderPath: string): Promise<TidyPlan> {
   return planRulesOnFolder(folderPath, rules);
 }
 
+export async function planAutoWatchFolderTidy(folderPath: string): Promise<TidyPlan> {
+  const rules = autoWatchTidyRulesForFolder(folderPath);
+  return planRulesOnFolder(folderPath, rules);
+}
+
 export async function planSingleRuleTidy(ruleId: string): Promise<TidyPlan | null> {
   const rule = getTidyRule(ruleId);
   if (!rule) return null;
@@ -866,7 +982,10 @@ async function ensureDirTracked(dirPath: string, createdDirs: Set<string>): Prom
 export async function executeTidyPlan(
   plan: TidyPlan,
   selectedIds?: ReadonlySet<string>,
+  options?: TidyExecutionOptions,
 ): Promise<TidyExecutionResult> {
+  const trigger = options?.trigger ?? "manual";
+  const checkWritable = Boolean(options?.checkWritable);
   const targets = plan.items.filter((item) => {
     if (selectedIds) return selectedIds.has(item.id);
     return !item.willSkip;
@@ -881,6 +1000,7 @@ export async function executeTidyPlan(
       extractedCount: 0,
       trashedCount: 0,
       skippedCount: plan.items.length,
+      deferredLockedCount: 0,
       undoable: false,
       errors: [],
     };
@@ -898,9 +1018,16 @@ export async function executeTidyPlan(
   let extractedCount = 0;
   let trashedCount = 0;
   let skippedCount = plan.items.length - targets.length;
+  let deferredLockedCount = 0;
 
   try {
     for (const item of targets) {
+      if (checkWritable && item.action.kind !== "tag") {
+        if (!FileSystem.isFileWritable(item.entry.path)) {
+          deferredLockedCount += 1;
+          continue;
+        }
+      }
       try {
         if (item.action.kind === "move" && item.destDir) {
           await ensureDirTracked(item.destDir, createdDirs);
@@ -958,10 +1085,29 @@ export async function executeTidyPlan(
 
   const appliedCount = movedCount + renamedCount + taggedCount + extractedCount + trashedCount;
   const undoable = movedPairs.length > 0 || tagOps.length > 0;
+  let auditLogId: string | undefined;
 
   if (movedPairs.length > 0) {
     migrateMovedTags(movedPairs);
     invalidateFolderSizesForPaths(movedPairs.flatMap((p) => [p.from, p.to]));
+  }
+  if (appliedCount > 0) {
+    const entry: TidyRunLogEntry = {
+      id: `audit-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      timestampMs: Date.now(),
+      trigger,
+      folderPath: plan.folderPath,
+      appliedCount,
+      ruleNames: [...plan.matchedRuleNames],
+      pairs: movedPairs,
+      tagOps: tagOps.length > 0 ? tagOps : undefined,
+      createdDirs: createdDirs.size > 0 ? Array.from(createdDirs) : undefined,
+      rolledBack: false,
+    };
+    auditLogId = entry.id;
+    const nextLog = [entry, ..._auditLog()].slice(0, MAX_AUDIT_LOG_ENTRIES);
+    _auditLog.set(nextLog);
+    persistAuditLog(nextLog);
   }
   if (undoable) {
     const folderLabel = folderTitleFromPath(plan.folderPath);
@@ -982,6 +1128,16 @@ export async function executeTidyPlan(
     bumpRefreshTickAllWindows();
   }
 
+  const undoAction =
+    undoable && auditLogId
+      ? {
+          label: t("common.undo"),
+          onPress: () => {
+            void rollbackTidyAuditEntry(auditLogId!);
+          },
+        }
+      : undefined;
+
   if (errors.length > 0 && appliedCount === 0) {
     showNotice(t("tidyRules.execFailed", { error: errors[0] }), true);
   } else if (errors.length > 0) {
@@ -989,17 +1145,21 @@ export async function executeTidyPlan(
       t("tidyRules.execPartial", { count: appliedCount, failed: errors.length }),
       false,
       undefined,
-      { tone: "warning" },
+      { tone: "warning", action: undoAction, durationMs: 6500 },
     );
   } else if (appliedCount > 0) {
-    showNotice(
-      undoable
-        ? t("tidyRules.execSuccessUndoable", { count: appliedCount })
-        : t("tidyRules.execSuccess", { count: appliedCount }),
-      false,
-      undefined,
-      { tone: "success" },
-    );
+    const folderLabel = folderTitleFromPath(plan.folderPath);
+    const msg =
+      trigger === "auto"
+        ? t("tidyRules.autoExecSuccess", { count: appliedCount, folder: folderLabel })
+        : undoable
+          ? t("tidyRules.execSuccessUndoable", { count: appliedCount })
+          : t("tidyRules.execSuccess", { count: appliedCount });
+    showNotice(msg, false, undefined, {
+      tone: "success",
+      action: undoAction,
+      durationMs: trigger === "auto" ? 7000 : 5000,
+    });
   }
 
   return {
@@ -1010,9 +1170,181 @@ export async function executeTidyPlan(
     extractedCount,
     trashedCount,
     skippedCount,
+    deferredLockedCount,
     undoable,
+    auditLogId,
     errors,
   };
+}
+
+export async function rollbackTidyAuditEntry(logId: string): Promise<boolean> {
+  const entry = _auditLog().find((e) => e.id === logId);
+  if (!entry || entry.rolledBack) return false;
+  const hasPairs = entry.pairs.length > 0;
+  const hasTags = Boolean(entry.tagOps && entry.tagOps.length > 0);
+  if (!hasPairs && !hasTags) return false;
+
+  beginBackgroundTask();
+  const restored: TransferPair[] = [];
+  let failure: string | null = null;
+  try {
+    for (let i = entry.pairs.length - 1; i >= 0; i--) {
+      const pair = entry.pairs[i];
+      try {
+        await FileSystem.moveExactAsync(pair.to, pair.from);
+        restored.push(pair);
+      } catch (err) {
+        failure = err instanceof Error ? err.message : String(err);
+      }
+    }
+    if (entry.tagOps) {
+      for (const op of entry.tagOps) {
+        if (op.added) removeTagFromPaths([op.path], op.color);
+        else addTagToPaths([op.path], op.color);
+      }
+    }
+    if (entry.createdDirs && entry.createdDirs.length > 0) {
+      const sortedDirs = entry.createdDirs.slice().sort((a, b) => b.length - a.length);
+      for (const dir of sortedDirs) {
+        try {
+          const listing = await FileSystem.listDir(dir, true);
+          if (listing.entries.length === 0) {
+            await FileSystem.deleteEntriesAsync([dir]);
+          }
+        } catch {
+          // Ignore non-empty or already deleted folders
+        }
+      }
+    }
+  } finally {
+    endBackgroundTask(failure !== null);
+  }
+
+  if (restored.length > 0) {
+    migrateMovedTags(restored.map(({ from, to }) => ({ from: to, to: from })));
+    invalidateFolderSizesForPaths(restored.flatMap((p) => [p.from, p.to]));
+  }
+  const nextLog = _auditLog().map((e) => (e.id === logId ? { ...e, rolledBack: true } : e));
+  _auditLog.set(nextLog);
+  persistAuditLog(nextLog);
+  bumpRefreshTickAllWindows();
+
+  if (failure) {
+    showNotice(t("tidyRules.rollbackPartial", { error: failure }), false, undefined, {
+      tone: "warning",
+    });
+  } else {
+    showNotice(
+      t("tidyRules.rollbackSuccess", {
+        count: restored.length + (entry.tagOps?.length ?? 0),
+        folder: folderTitleFromPath(entry.folderPath),
+      }),
+      false,
+      undefined,
+      { tone: "info" },
+    );
+  }
+  return failure === null;
+}
+
+export function clearTidyAuditLog(): void {
+  _auditLog.set([]);
+  persistAuditLog([]);
+}
+
+export function exportSmartRulesJson(): string {
+  const bundle: SmartRulesBundle = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    collections: smartCollections(),
+    tidyRules: _tidyRules(),
+  };
+  return JSON.stringify(bundle, null, 2);
+}
+
+export function previewSmartRulesJson(raw: string): SmartRulesImportPreview {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, collectionsCount: 0, tidyRulesCount: 0, error: null };
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as Partial<SmartRulesBundle>;
+    if (!parsed || typeof parsed !== "object") {
+      return {
+        valid: false,
+        collectionsCount: 0,
+        tidyRulesCount: 0,
+        error: t("tidyRules.transfer.invalidJson"),
+      };
+    }
+    const cols = Array.isArray(parsed.collections) ? parsed.collections : [];
+    const rules = Array.isArray(parsed.tidyRules)
+      ? parsed.tidyRules.map(sanitizeTidyRule).filter((r): r is TidyRule => r !== null)
+      : [];
+    if (cols.length === 0 && rules.length === 0) {
+      return {
+        valid: false,
+        collectionsCount: 0,
+        tidyRulesCount: 0,
+        error: t("tidyRules.transfer.emptyBundle"),
+      };
+    }
+    return {
+      valid: true,
+      collectionsCount: cols.length,
+      tidyRulesCount: rules.length,
+      error: null,
+    };
+  } catch {
+    return {
+      valid: false,
+      collectionsCount: 0,
+      tidyRulesCount: 0,
+      error: t("tidyRules.transfer.invalidJson"),
+    };
+  }
+}
+
+export function importSmartRulesJson(
+  raw: string,
+  mode: "merge" | "replace",
+): { collectionsImported: number; rulesImported: number } {
+  const parsed = JSON.parse(raw.trim()) as Partial<SmartRulesBundle>;
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error(t("tidyRules.transfer.invalidJson"));
+  }
+  const rawCols = Array.isArray(parsed.collections) ? parsed.collections : [];
+  const rawRules = Array.isArray(parsed.tidyRules) ? parsed.tidyRules : [];
+  const collectionsImported =
+    rawCols.length > 0 || mode === "replace" ? importSmartCollectionsData(rawCols, mode) : 0;
+
+  const cleanRules = rawRules
+    .map(sanitizeTidyRule)
+    .filter((r): r is TidyRule => r !== null);
+  let rulesImported = 0;
+  if (mode === "replace") {
+    batch(() => {
+      _tidyRules.set(cleanRules);
+      _tidyRulesVersion.update((v) => v + 1);
+    });
+    persistTidyRules(cleanRules);
+    rulesImported = cleanRules.length;
+  } else if (cleanRules.length > 0) {
+    const existingIds = new Set(_tidyRules().map((r) => r.id));
+    const merged = [..._tidyRules()];
+    for (const rule of cleanRules) {
+      const id = existingIds.has(rule.id) ? generateTidyRuleId(rule.name) : rule.id;
+      existingIds.add(id);
+      merged.push({ ...rule, id });
+      rulesImported += 1;
+    }
+    batch(() => {
+      _tidyRules.set(merged);
+      _tidyRulesVersion.update((v) => v + 1);
+    });
+    persistTidyRules(merged);
+  }
+  return { collectionsImported, rulesImported };
 }
 
 export async function openTidyDryRunForFolder(folderPath: string, precomputed?: TidyPlan) {

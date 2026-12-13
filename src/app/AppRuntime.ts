@@ -45,6 +45,7 @@ import {
   stopDirWatchers,
   stopGitWatchers,
   stopTabSessionTimer,
+  stopTidyAutoWatch,
   syncDirWatchers,
   syncGitWatchers,
   syncQuickSearchLifecycle,
@@ -326,6 +327,7 @@ export function setupAppRuntime(options: {
     flushTabSession();
     stopDirWatchers();
     stopGitWatchers();
+    stopTidyAutoWatch();
     cleanupQuickSearchTimers();
     cleanupActionResources();
     cleanupDiskTreeScans();
@@ -345,6 +347,7 @@ export function setupAppRuntime(options: {
     stopTabSessionTimer();
     stopDirWatchers();
     stopGitWatchers();
+    stopTidyAutoWatch();
     cleanupQuickSearchTimers();
     cleanupDiskTreeScans();
     cleanupGitStatusJobs();

@@ -20,6 +20,7 @@ import {
   closeProperties,
   closeQuickLook,
   closeSmartCollectionDialog,
+  closeSmartRulesTransferDialog,
   closeTab,
   closeTidyDryRunDialog,
   closeTidyRuleDialog,
@@ -76,6 +77,7 @@ import {
   shortcutKey,
   shortcutRecording,
   smartCollectionDialog,
+  smartRulesTransferDialog,
   stepQuickLook,
   switchActivePane,
   tabs,
@@ -203,6 +205,7 @@ export function canNavigateFileList(): boolean {
     shortcutRecording() === null &&
     !activeDialog() &&
     !smartCollectionDialog() &&
+    !smartRulesTransferDialog() &&
     !tidyDryRunDialog() &&
     !tidyRuleDialog() &&
     !inlineRename() &&
@@ -222,6 +225,7 @@ export function canToggleQuickLook(): boolean {
     shortcutRecording() !== null ||
     activeDialog() ||
     smartCollectionDialog() ||
+    smartRulesTransferDialog() ||
     tidyDryRunDialog() ||
     tidyRuleDialog() ||
     inlineRename() ||
@@ -353,6 +357,7 @@ export function bindExplorerWindowKeymaps(options: {
         if (
           activeDialog() ||
           smartCollectionDialog() ||
+          smartRulesTransferDialog() ||
           tidyDryRunDialog() ||
           tidyRuleDialog() ||
           conflictPrompt() ||
@@ -405,6 +410,8 @@ export function bindExplorerWindowKeymaps(options: {
           closeDialog();
         } else if (smartCollectionDialog()) {
           closeSmartCollectionDialog();
+        } else if (smartRulesTransferDialog()) {
+          closeSmartRulesTransferDialog();
         } else if (tidyRuleDialog()) {
           closeTidyRuleDialog();
         } else if (tidyDryRunDialog()) {

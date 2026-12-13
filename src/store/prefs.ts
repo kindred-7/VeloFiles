@@ -220,6 +220,8 @@ interface SavedPrefs {
   smartCollectionsMaxDepth?: number;
   smartCollectionsMaxResults?: number;
   tidyBannerEnabled?: boolean;
+  tidyAutoWatchEnabled?: boolean;
+  tidyAutoWatchDebounceSec?: number;
   diskTreeMetric?: DiskTreeMetric | "age";
   diskTreeSort?: DiskTreeSort;
   diskTreeShowHidden?: boolean;
@@ -387,6 +389,8 @@ const _smartCollectionsEnabled = signal(false);
 const _smartCollectionsMaxDepth = signal(4);
 const _smartCollectionsMaxResults = signal(2000);
 const _tidyBannerEnabled = signal(true);
+const _tidyAutoWatchEnabled = signal(false);
+const _tidyAutoWatchDebounceSec = signal(4);
 const _diskTreeMetric = signal<DiskTreeMetric>("size");
 const _diskTreeSort = signal<DiskTreeSort>("metric");
 const _diskTreeShowHidden = signal(true);
@@ -620,6 +624,8 @@ function persistPrefs() {
     smartCollectionsMaxDepth: _smartCollectionsMaxDepth(),
     smartCollectionsMaxResults: _smartCollectionsMaxResults(),
     tidyBannerEnabled: _tidyBannerEnabled(),
+    tidyAutoWatchEnabled: _tidyAutoWatchEnabled(),
+    tidyAutoWatchDebounceSec: _tidyAutoWatchDebounceSec(),
     diskTreeMetric: _diskTreeMetric(),
     diskTreeSort: _diskTreeSort(),
     diskTreeShowHidden: _diskTreeShowHidden(),
@@ -847,6 +853,17 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
       }
       if (typeof saved.tidyBannerEnabled === "boolean") {
         _tidyBannerEnabled.set(saved.tidyBannerEnabled);
+      }
+      if (typeof saved.tidyAutoWatchEnabled === "boolean") {
+        _tidyAutoWatchEnabled.set(saved.tidyAutoWatchEnabled);
+      }
+      if (
+        typeof saved.tidyAutoWatchDebounceSec === "number" &&
+        Number.isFinite(saved.tidyAutoWatchDebounceSec)
+      ) {
+        _tidyAutoWatchDebounceSec.set(
+          Math.max(1, Math.min(30, Math.round(saved.tidyAutoWatchDebounceSec))),
+        );
       }
       if (saved.diskTreeMetric === "size" || saved.diskTreeMetric === "files") {
         _diskTreeMetric.set(saved.diskTreeMetric);
@@ -1174,6 +1191,8 @@ export const smartCollectionsEnabled = () => _smartCollectionsEnabled();
 export const smartCollectionsMaxDepth = () => _smartCollectionsMaxDepth();
 export const smartCollectionsMaxResults = () => _smartCollectionsMaxResults();
 export const tidyBannerEnabled = () => _tidyBannerEnabled();
+export const tidyAutoWatchEnabled = () => _tidyAutoWatchEnabled();
+export const tidyAutoWatchDebounceSec = () => _tidyAutoWatchDebounceSec();
 export const diskTreeMetric = () => _diskTreeMetric();
 export const diskTreeSort = () => _diskTreeSort();
 export const diskTreeShowHidden = () => _diskTreeShowHidden();
@@ -1607,6 +1626,16 @@ export function setSmartCollectionsMaxResults(limit: number) {
 
 export function setTidyBannerEnabled(enabled: boolean) {
   _tidyBannerEnabled.set(enabled);
+  persistPrefs();
+}
+
+export function setTidyAutoWatchEnabled(enabled: boolean) {
+  _tidyAutoWatchEnabled.set(enabled);
+  persistPrefs();
+}
+
+export function setTidyAutoWatchDebounceSec(secs: number) {
+  _tidyAutoWatchDebounceSec.set(Math.max(1, Math.min(30, Math.round(secs))));
   persistPrefs();
 }
 

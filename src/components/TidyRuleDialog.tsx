@@ -24,6 +24,7 @@ import {
   resolveTidyDestDir,
   resolveTidyRenameTarget,
   TAG_COLORS,
+  tidyAutoWatchEnabled,
   tidyRuleDialog,
   tidyRuleDisplayName,
   updateTidyRule,
@@ -166,6 +167,7 @@ function decomposeBytes(bytes: number): { amount: string; unit: SizeUnit } {
 export function TidyRuleDialog() {
   const name = signal("");
   const enabled = signal(true);
+  const autoWatch = signal(false);
   const targetFolder = signal("");
   const recursive = signal(false);
   const maxDepth = signal(2);
@@ -201,6 +203,7 @@ export function TidyRuleDialog() {
       }
       name.set(tidyRuleDisplayName(existing));
       enabled.set(existing.enabled);
+      autoWatch.set(Boolean(existing.autoWatch));
       targetFolder.set(existing.targetFolder);
       recursive.set(existing.recursive);
       maxDepth.set(existing.maxDepth);
@@ -229,6 +232,7 @@ export function TidyRuleDialog() {
         FileSystem.homeDir();
       name.set("");
       enabled.set(true);
+      autoWatch.set(false);
       targetFolder.set(defaultDir);
       recursive.set(false);
       maxDepth.set(2);
@@ -359,6 +363,7 @@ export function TidyRuleDialog() {
     const draft: TidyRuleDraft = {
       name: name(),
       enabled: enabled(),
+      autoWatch: autoWatch(),
       targetFolder: targetFolder(),
       recursive: recursive(),
       maxDepth: maxDepth(),
@@ -519,6 +524,26 @@ export function TidyRuleDialog() {
               </View>
             </If>
           </View>
+          <If when={tidyAutoWatchEnabled()}>
+            <View class="gap-1 border-t border-border pt-2">
+              <View class="flex-row items-center gap-2">
+                <Switch
+                  testID="tidy-rule-autowatch-switch"
+                  checked={autoWatch()}
+                  onChange={({ checked }) => autoWatch.set(checked)}
+                  accessibilityLabel={t("tidyRules.editor.autoWatchLabel")}
+                  trackClass="w-9 rounded-full bg-muted p-0.5 checked:bg-primary"
+                  thumbClass="size-3.5 rounded-full bg-card shadow-xs transition-transform checked:translate-x-4"
+                />
+                <Text class="text-xs text-foreground">
+                  {t("tidyRules.editor.autoWatchLabel")}
+                </Text>
+              </View>
+              <Text class="text-[11px] text-muted-foreground">
+                {t("tidyRules.editor.autoWatchHint")}
+              </Text>
+            </View>
+          </If>
         </View>
 
         {/* 3. Conditions */}

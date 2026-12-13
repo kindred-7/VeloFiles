@@ -1372,7 +1372,16 @@
       "tidyRulesTitle": "Folder Auto-Tidy Rules",
       "tidyRulesDesc": "Organize folders on demand with Dry-Run previews and atomic Ctrl+Z batch undo.",
       "tidyRulesCount": "%{count} rules",
-      "tidyRulesEmpty": "No folder tidy rules configured yet."
+      "tidyRulesEmpty": "No folder tidy rules configured yet.",
+      "autoWatchTitle": "Auto-organize new files",
+      "autoWatchDesc": "Automatically organize new files saved to enabled rule folders.",
+      "autoWatchA11y": "Auto-organize new files",
+      "autoWatchDebounceLabel": "Wait before organizing",
+      "secondsOption": "%{secs}s",
+      "autoWatchSafetyHint": "Skips active downloads and open files; every run can be undone.",
+      "auditTitle": "Tidy execution log",
+      "auditDesc": "Recent manual and automatic tidy batches with one-click rollback.",
+      "auditEmpty": "No tidy runs recorded yet."
     }
   },
   "actions": {
@@ -1680,8 +1689,19 @@
     "histBatch": "tidy %{count} item(s) in %{folder}",
     "execSuccessUndoable": "Tidied %{count} item(s). Press Ctrl+Z to undo.",
     "execSuccess": "Tidied %{count} item(s).",
+    "autoExecSuccess": "Auto-tidied %{count} item(s) in %{folder}.",
     "execPartial": "Tidied %{count} item(s), %{failed} failed.",
     "execFailed": "Tidy failed: %{error}",
+    "autoWatchBadge": "Auto",
+    "enableRuleAutoWatch": "Auto-organize new files for this rule",
+    "disableRuleAutoWatch": "Turn off auto-organize for this rule",
+    "triggerAuto": "Auto",
+    "triggerManual": "Manual",
+    "auditRowSummary": "Tidied %{count} item(s) in %{folder}",
+    "rollbackBtn": "Rollback",
+    "rolledBackBadge": "Rolled back",
+    "rollbackSuccess": "Rolled back %{count} item(s) in %{folder}.",
+    "rollbackPartial": "Rollback finished with warnings: %{error}",
     "presets": {
       "downloadsInstallers": "Sort Download Installers",
       "downloadsArchives": "Sort Download Archives",
@@ -1734,6 +1754,8 @@
       "browse": "Browse…",
       "pickFolderTitle": "Select target folder for Tidy Rule",
       "pickDestFolderTitle": "Select destination folder to move files into",
+      "autoWatchLabel": "Auto-organize new files",
+      "autoWatchHint": "New files saved into this folder will be organized automatically.",
       "actionTitle": "Action",
       "destTemplateLabel": "Move files into folder",
       "destTemplateHint": "Enter a subfolder name (e.g. Installers), an absolute path, or pick an auto-grouping rule below.",
@@ -1763,6 +1785,28 @@
       "folderRequired": "Please select a target folder.",
       "destRequired": "Please enter a destination folder or template.",
       "renameTemplateRequired": "Please enter a filename template."
+    },
+    "transfer": {
+      "title": "Import / Export Smart Rules",
+      "desc": "Back up or share your Smart Collections and Folder Auto-Tidy Rules as JSON.",
+      "exportBtn": "Export JSON",
+      "importBtn": "Import JSON",
+      "exportTab": "Export JSON",
+      "importTab": "Import JSON",
+      "copyJson": "Copy JSON",
+      "saveToDownloads": "Save to Downloads",
+      "savedFile": "Saved rule bundle to %{path}",
+      "pasteHint": "Paste a VeloFiles rules JSON bundle below.",
+      "pasteClipboard": "Paste from clipboard",
+      "jsonPlaceholder": "{ \"version\": 1, \"collections\": [...], \"tidyRules\": [...] }",
+      "importModeLabel": "Import mode",
+      "modeMerge": "Merge (add)",
+      "modeReplace": "Replace all",
+      "detectedSummary": "Found %{collections} collection(s), %{rules} tidy rule(s)",
+      "importAction": "Import",
+      "importSuccess": "Imported %{collections} collection(s) and %{rules} tidy rule(s).",
+      "invalidJson": "Invalid JSON format. Please check the pasted text.",
+      "emptyBundle": "This JSON contains no valid smart collections or tidy rules."
     }
   }
 }

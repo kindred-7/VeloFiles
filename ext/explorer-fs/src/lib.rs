@@ -615,6 +615,11 @@ impl FileSystem {
     pub fn validate_smart_regex(pattern: String, case_sensitive: bool) -> Option<String> {
         smart_query::validate_smart_regex(&pattern, case_sensitive).err()
     }
+
+    /// Checks whether a local file is unlocked and safe to move/modify (detects active OS write locks).
+    pub fn is_file_writable(path: String) -> bool {
+        smart_query::is_file_writable(&path)
+    }
 }
 
 #[cfg(test)]

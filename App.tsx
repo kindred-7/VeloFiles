@@ -35,6 +35,7 @@ import { SettingsView } from "./src/components/SettingsView";
 import { ShelfPanel } from "./src/components/ShelfPanel";
 import { Sidebar } from "./src/components/Sidebar";
 import { SmartCollectionDialog } from "./src/components/SmartCollectionDialog";
+import { SmartRulesTransferDialog } from "./src/components/SmartRulesTransferDialog";
 import { TidyDryRunDialog } from "./src/components/TidyDryRunDialog";
 import { TidyRuleDialog } from "./src/components/TidyRuleDialog";
 import { StatusBar } from "./src/components/StatusBar";
@@ -320,6 +321,7 @@ function App(props: { windowId: string; onCloseWindow: () => void }) {
       <ExplorerDialogs />
       <BatchRenameDialog />
       <SmartCollectionDialog />
+      <SmartRulesTransferDialog />
       <TidyDryRunDialog />
       <TidyRuleDialog />
       <TransferConflictDialog />

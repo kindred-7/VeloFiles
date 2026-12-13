@@ -56,6 +56,11 @@ export interface Notice {
   isError?: boolean;
 }
 
+export interface ToastAction {
+  label: string;
+  onPress: () => void;
+}
+
 export interface ToastItem {
   id: string;
   message: string;
@@ -63,11 +68,13 @@ export interface ToastItem {
   isError: boolean;
   durationMs: number;
   createdAt: number;
+  action?: ToastAction;
 }
 
 export interface ShowNoticeOptions {
   tone?: ToastTone;
   durationMs?: number;
+  action?: ToastAction;
 }
 
 export interface TidyTagUndoOp {
@@ -540,7 +547,10 @@ export function showNotice(
   // Deduplicate identical active toasts by refreshing their timer and moving them to the front.
   const dup = existing.find((item) => item.message === displayMessage && item.tone === tone);
   if (dup) {
-    const reordered = [...existing.filter((item) => item.id !== dup.id), { ...dup, durationMs }];
+    const reordered = [
+      ...existing.filter((item) => item.id !== dup.id),
+      { ...dup, durationMs, action: options?.action ?? dup.action },
+    ];
     ui.toasts.set(reordered);
     syncLatestNotice(ui);
     scheduleToastDismiss(ui, dup.id, durationMs);
@@ -554,6 +564,7 @@ export function showNotice(
     isError: errFlag,
     durationMs,
     createdAt: Date.now(),
+    action: options?.action,
   };
 
   const next = [...existing, item];

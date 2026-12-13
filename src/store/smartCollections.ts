@@ -636,6 +636,42 @@ export function setSmartCollectionsForTest(list: SmartCollection[]): void {
   });
 }
 
+/** Sanitizes and merges or replaces Smart Collections from an imported JSON bundle. */
+export function importSmartCollectionsData(
+  rawItems: unknown[],
+  mode: "merge" | "replace",
+): number {
+  const clean = rawItems
+    .map(sanitizeCollection)
+    .filter((c): c is SmartCollection => c !== null);
+  if (mode === "replace") {
+    batch(() => {
+      _collections.set(clean);
+      _collectionsVersion.update((v) => v + 1);
+      _queryMetaMap.set({});
+    });
+    persistCollections(clean);
+    return clean.length;
+  }
+  const existingIds = new Set(_collections().map((c) => c.id));
+  const merged = [..._collections()];
+  let added = 0;
+  for (const col of clean) {
+    const id = existingIds.has(col.id) ? generateCollectionId(col.name) : col.id;
+    existingIds.add(id);
+    merged.push({ ...col, id });
+    added += 1;
+  }
+  if (added > 0) {
+    batch(() => {
+      _collections.set(merged);
+      _collectionsVersion.update((v) => v + 1);
+    });
+    persistCollections(merged);
+  }
+  return added;
+}
+
 function toRustCondition(cond: SmartCondition): SmartConditionInput {
   return {
     field: cond.field,

@@ -51,6 +51,7 @@ All presentation colors resolve from semantic tokens in light and dark appearanc
 | Smart Collections sidebar section & rows | `transition-colors duration-120` hover/selected wash (`MOTION_CLASSES.hoverWash`) | Instant |
 | Smart Collection rule editor dialog & condition pickers | `Dialog` `animation="fade"`, dropdown `Menu` popup transitions, chip `MOTION_CLASSES.hoverWash` | Instant (`motion-reduce:transition-none`) |
 | Folder Auto-Tidy banner, Dry-Run preview & rule editor | `Dialog` `animation="fade"`, row selection `MOTION_CLASSES.hoverWash`, spinner `animate-spin` | Instant (`motion-reduce:transition-none`) |
+| Auto-Tidy Toast inline Undo action & JSON Import/Export dialog | `MOTION_CLASSES.hoverWash` on Toast Undo pill & tabs, `Dialog` `animation="fade"` | Instant (`motion-reduce:transition-none`) |
 | Live / continuous indicator | None (directory listing is fast local I/O; brief text loading state if pending; deterministic `ProgressBar` during funnel dedupe / hardlink merge) | None |
 
 ## Keyboard & Accessibility Contract

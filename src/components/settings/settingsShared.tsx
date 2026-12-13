@@ -64,7 +64,7 @@ export const DISK_TREE_KEYWORDS =
   "disk space analyzer disktree treemap storage size files age sort oldest newest hidden apparent depth workers miser balanced aggressive battery 磁盘 空间 分析 树图 大小 文件 线程 深度";
 
 export const SMART_COLLECTIONS_KEYWORDS =
-  "smart collections rules auto tidy automation virtual folder filter regex glob presets depth limit 智能合集 智能文件夹 规则 自动整理 正则 通配符 预设 深度 上限";
+  "smart collections rules auto tidy watch background debounce automation virtual folder filter regex glob presets depth limit audit log rollback import export json 智能合集 智能文件夹 规则 自动整理 后台 监听 防抖 正则 通配符 预设 深度 上限 审计 日志 回滚 导入 导出";
 
 export const GIT_KEYWORDS =
   "git status overlay badge tortoise branch repo repository clean ignored untracked conflict modified deleted added executable path live watch auto refresh timeout concurrency workers cache local drives 状态 角标 图标 分支 仓库 干净 忽略 冲突 修改 路径 实时 监听 自动刷新 超时 并发 缓存 本地磁盘";

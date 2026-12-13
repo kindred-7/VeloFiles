@@ -1372,7 +1372,16 @@
       "tidyRulesTitle": "文件夹自动整理规则",
       "tidyRulesDesc": "按需一键整理文件夹，支持执行前 Dry-Run 预览与 Ctrl+Z 整批原子撤销。",
       "tidyRulesCount": "共 %{count} 条规则",
-      "tidyRulesEmpty": "尚未配置文件夹整理规则。"
+      "tidyRulesEmpty": "尚未配置文件夹整理规则。",
+      "autoWatchTitle": "新文件自动整理",
+      "autoWatchDesc": "新文件保存到目标文件夹后，自动按已开启的规则整理。",
+      "autoWatchA11y": "开启新文件自动整理",
+      "autoWatchDebounceLabel": "等待写入完成",
+      "secondsOption": "%{secs} 秒",
+      "autoWatchSafetyHint": "自动跳过下载中或占用中的文件，整理后可随时撤销。",
+      "auditTitle": "整理执行日志",
+      "auditDesc": "记录近期的手动与自动整理批次，支持任意批次一键回滚。",
+      "auditEmpty": "暂无整理执行记录。"
     }
   },
   "actions": {
@@ -1680,8 +1689,19 @@
     "histBatch": "整理 %{folder} 中的 %{count} 个项目",
     "execSuccessUndoable": "已整理 %{count} 个项目，按 Ctrl+Z 可整批撤销。",
     "execSuccess": "已整理 %{count} 个项目。",
+    "autoExecSuccess": "已自动整理“%{folder}”中的 %{count} 个项目。",
     "execPartial": "已整理 %{count} 个项目，%{failed} 项失败。",
     "execFailed": "整理失败：%{error}",
+    "autoWatchBadge": "自动",
+    "enableRuleAutoWatch": "开启此规则自动整理",
+    "disableRuleAutoWatch": "关闭此规则自动整理",
+    "triggerAuto": "自动",
+    "triggerManual": "手动",
+    "auditRowSummary": "整理了“%{folder}”中的 %{count} 个项目",
+    "rollbackBtn": "回滚",
+    "rolledBackBadge": "已回滚",
+    "rollbackSuccess": "已回滚“%{folder}”中的 %{count} 个项目。",
+    "rollbackPartial": "回滚已完成，但有部分提示：%{error}",
     "presets": {
       "downloadsInstallers": "归类下载安装包",
       "downloadsArchives": "归类下载压缩包",
@@ -1734,6 +1754,8 @@
       "browse": "浏览…",
       "pickFolderTitle": "为整理规则选择目标文件夹",
       "pickDestFolderTitle": "选择文件要移动到的目标目录",
+      "autoWatchLabel": "有新文件时自动整理",
+      "autoWatchHint": "新文件保存到该文件夹后，将自动按此规则整理。",
       "actionTitle": "执行动作",
       "destTemplateLabel": "移动到哪个目录",
       "destTemplateHint": "可填子文件夹名（如“安装包”）、完整路径（点右侧浏览），或点击下方快捷分类自动建目录。",
@@ -1763,6 +1785,28 @@
       "folderRequired": "请选择一个目标文件夹。",
       "destRequired": "请填写目标目录或路径模板。",
       "renameTemplateRequired": "请填写重命名模板。"
+    },
+    "transfer": {
+      "title": "导入 / 导出智能规则",
+      "desc": "将你的智能合集与文件夹整理规则导出为 JSON 备份，或从 JSON 导入分享规则包。",
+      "exportBtn": "导出 JSON",
+      "importBtn": "导入 JSON",
+      "exportTab": "导出 JSON",
+      "importTab": "导入 JSON",
+      "copyJson": "复制 JSON",
+      "saveToDownloads": "保存到下载目录",
+      "savedFile": "已保存规则包至 %{path}",
+      "pasteHint": "在下方粘贴 VeloFiles 规则包 JSON 内容。",
+      "pasteClipboard": "从剪贴板粘贴",
+      "jsonPlaceholder": "{ \"version\": 1, \"collections\": [...], \"tidyRules\": [...] }",
+      "importModeLabel": "导入方式",
+      "modeMerge": "合并追加",
+      "modeReplace": "覆盖全部",
+      "detectedSummary": "识别到 %{collections} 个智能合集、%{rules} 条整理规则",
+      "importAction": "导入",
+      "importSuccess": "已导入 %{collections} 个智能合集与 %{rules} 条整理规则。",
+      "invalidJson": "JSON 格式无效，请检查粘贴内容。",
+      "emptyBundle": "该 JSON 中未包含有效的智能合集或整理规则。"
     }
   }
 }

@@ -3,15 +3,28 @@ import { expect, test } from "nsh/test";
 import { FileSystem, type FileEntry } from "explorer-fs";
 import {
   clearTagsOnPaths,
+  clearTidyAuditLog,
+  createSmartCollection,
   createTidyRule,
   executeTidyPlan,
+  exportSmartRulesJson,
+  flushAutoWatchFolderNow,
   hasTag,
+  importSmartRulesJson,
   isTempDownloadEntry,
   planFolderTidy,
+  previewSmartRulesJson,
   redoLastAction,
   resolveTidyDestDir,
   resolveTidyRenameTarget,
+  rollbackTidyAuditEntry,
+  setSmartCollectionsEnabled,
+  setSmartCollectionsForTest,
+  setTidyAutoWatchEnabled,
   setTidyRulesForTest,
+  smartCollections,
+  tidyAuditLog,
+  tidyRules,
   undoLastAction,
   validateTidyRuleDraft,
 } from "./index";
@@ -186,4 +199,103 @@ test("planFolderTidy + executeTidyPlan moves, renames, tags atomically and Ctrl+
   } finally {
     FileSystem.deleteEntries([fixture]);
   }
+});
+
+test("background Auto-Watch respects opt-in gates, writes audit log, and supports one-click rollback", async () => {
+  const fixture = makeTempFixture("autowatch");
+  try {
+    const samplePath = `${fixture}\\new_model.stl`;
+    FileSystem.writeTextFile(samplePath, "solid cube");
+
+    clearTidyAuditLog();
+    setTidyRulesForTest([]);
+    createTidyRule({
+      name: "Auto Sort STL",
+      enabled: true,
+      autoWatch: true,
+      targetFolder: fixture,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all",
+      conditions: [{ id: "aw1", field: "extension", op: "in", value: "stl" }],
+      action: { kind: "move", destTemplate: "Auto3D", conflictPolicy: "keepBoth" },
+    });
+
+    // Gate OFF: flush must do nothing
+    setSmartCollectionsEnabled(true);
+    setTidyAutoWatchEnabled(false);
+    await flushAutoWatchFolderNow(fixture);
+    expect((await FileSystem.statEntries([samplePath])).length).toBe(1);
+    expect(tidyAuditLog().length).toBe(0);
+
+    // Gate ON: flush moves file automatically and logs an "auto" audit entry
+    setTidyAutoWatchEnabled(true);
+    await flushAutoWatchFolderNow(fixture);
+    expect((await FileSystem.statEntries([`${fixture}\\Auto3D\\new_model.stl`])).length).toBe(1);
+    expect(tidyAuditLog().length).toBe(1);
+    expect(tidyAuditLog()[0].trigger).toBe("auto");
+
+    // One-click audit rollback restores file and removes empty Auto3D folder
+    const ok = await rollbackTidyAuditEntry(tidyAuditLog()[0].id);
+    expect(ok).toBe(true);
+    expect(tidyAuditLog()[0].rolledBack).toBe(true);
+    const restored = await FileSystem.statEntries([samplePath, `${fixture}\\Auto3D`]);
+    expect(restored.map((r) => r.name)).toEqual(["new_model.stl"]);
+  } finally {
+    setTidyAutoWatchEnabled(false);
+    setSmartCollectionsEnabled(false);
+    clearTidyAuditLog();
+    FileSystem.deleteEntries([fixture]);
+  }
+});
+
+test("exportSmartRulesJson / previewSmartRulesJson / importSmartRulesJson round-trips cleanly", () => {
+  const cur = FileSystem.currentDir();
+  setSmartCollectionsForTest([]);
+  setTidyRulesForTest([]);
+
+  createSmartCollection({
+    name: "Exported Smart",
+    icon: "sparkles",
+    roots: [cur],
+    recursive: true,
+    maxDepth: 2,
+    matchMode: "all",
+    conditions: [{ id: "ec1", field: "extension", op: "in", value: "md" }],
+  });
+  createTidyRule({
+    name: "Exported Rule",
+    enabled: true,
+    autoWatch: true,
+    targetFolder: cur,
+    recursive: false,
+    maxDepth: 1,
+    matchMode: "all",
+    conditions: [{ id: "er1", field: "extension", op: "in", value: "tmp2" }],
+    action: { kind: "move", destTemplate: "Out", conflictPolicy: "keepBoth" },
+  });
+
+  const json = exportSmartRulesJson();
+  const prev = previewSmartRulesJson(json);
+  expect(prev.valid).toBe(true);
+  expect(prev.collectionsCount).toBe(1);
+  expect(prev.tidyRulesCount).toBe(1);
+
+  expect(previewSmartRulesJson("{bad json").valid).toBe(false);
+  expect(previewSmartRulesJson(JSON.stringify({ version: 1, collections: [], tidyRules: [] })).valid).toBe(false);
+
+  // Merge duplicates with fresh IDs
+  const merged = importSmartRulesJson(json, "merge");
+  expect(merged.collectionsImported).toBe(1);
+  expect(merged.rulesImported).toBe(1);
+  expect(smartCollections().length).toBe(2);
+  expect(tidyRules().length).toBe(2);
+
+  // Replace resets back to exact bundle count
+  const replaced = importSmartRulesJson(json, "replace");
+  expect(replaced.collectionsImported).toBe(1);
+  expect(replaced.rulesImported).toBe(1);
+  expect(smartCollections().length).toBe(1);
+  expect(tidyRules().length).toBe(1);
+  expect(tidyRules()[0].autoWatch).toBe(true);
 });

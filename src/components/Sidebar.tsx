@@ -17,6 +17,7 @@ import {
   quickLookEntry,
   settingsOpen,
   smartCollectionDialog,
+  smartRulesTransferDialog,
   tidyDryRunDialog,
   tidyRuleDialog,
   TRASH_VIEW_PATH,
@@ -50,6 +51,7 @@ export function Sidebar() {
   const sidebarOverlaysIdle = () =>
     !activeDialog() &&
     !smartCollectionDialog() &&
+    !smartRulesTransferDialog() &&
     !tidyDryRunDialog() &&
     !tidyRuleDialog() &&
     !settingsOpen() &&

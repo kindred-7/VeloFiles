@@ -1,6 +1,9 @@
 import { batch } from "nsh";
 import { FileSystem } from "explorer-fs";
+import { smartCollectionsEnabled, tidyAutoWatchEnabled } from "./prefs";
 import { getAllTabsStores, isNonDirectoryPath } from "./tabs";
+import { autoWatchTargetFolders, tidyRulesVersion } from "./tidyRules";
+import { notifyTidyWatchedDirChanges, stopTidyAutoWatch } from "./tidyWatch";
 
 function normalizeWatchKey(path: string): string {
   const trimmed = path.trim().replace(/\//g, "\\").toLowerCase();
@@ -18,36 +21,55 @@ export function stopDirWatchers() {
     dirWatchTimer = null;
   }
   lastWatchedKeySignature = "";
+  stopTidyAutoWatch();
   FileSystem.stopAllWatchers();
 }
 
-/** Syncs OS directory watchers (`ReadDirectoryChangesW`) with the active tab's visible pane(s). */
+/** Syncs OS directory watchers (`ReadDirectoryChangesW`) with active panes and opt-in Auto-Tidy folders. */
 export function syncDirWatchers(paused = false) {
-  if (paused) {
+  const autoWatchActive = smartCollectionsEnabled() && tidyAutoWatchEnabled();
+  void tidyRulesVersion();
+  const tidyFolders = autoWatchActive ? autoWatchTargetFolders() : [];
+  if (!autoWatchActive) {
+    stopTidyAutoWatch();
+  }
+
+  if (paused && tidyFolders.length === 0) {
     if (lastWatchedKeySignature !== "" || dirWatchTimer !== null) {
       stopDirWatchers();
     }
     return;
   }
 
-  const stores = getAllTabsStores();
   const seen = new Set<string>();
   const paths: string[] = [];
-  for (const store of stores) {
-    const tab = store.activeTab();
-    if (!isNonDirectoryPath(tab.left.path)) {
-      const k = normalizeWatchKey(tab.left.path);
-      if (!seen.has(k)) {
-        seen.add(k);
-        paths.push(tab.left.path);
+
+  if (!paused) {
+    const stores = getAllTabsStores();
+    for (const store of stores) {
+      const tab = store.activeTab();
+      if (!isNonDirectoryPath(tab.left.path)) {
+        const k = normalizeWatchKey(tab.left.path);
+        if (!seen.has(k)) {
+          seen.add(k);
+          paths.push(tab.left.path);
+        }
+      }
+      if (tab.dualPane && !isNonDirectoryPath(tab.right.path)) {
+        const k = normalizeWatchKey(tab.right.path);
+        if (!seen.has(k)) {
+          seen.add(k);
+          paths.push(tab.right.path);
+        }
       }
     }
-    if (tab.dualPane && !isNonDirectoryPath(tab.right.path)) {
-      const k = normalizeWatchKey(tab.right.path);
-      if (!seen.has(k)) {
-        seen.add(k);
-        paths.push(tab.right.path);
-      }
+  }
+
+  for (const folder of tidyFolders) {
+    const k = normalizeWatchKey(folder);
+    if (!seen.has(k)) {
+      seen.add(k);
+      paths.push(folder);
     }
   }
 
@@ -84,6 +106,7 @@ export function syncDirWatchers(paused = false) {
           if (rightDirty) store.bumpRefreshTick("right");
         }
       });
+      notifyTidyWatchedDirChanges(dirty);
     }, 250);
   }
 }
