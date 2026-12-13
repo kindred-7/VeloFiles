@@ -82,6 +82,7 @@ jobs:
             "src/archivePath.test.tsx",
             "src/components/file-list/listSources.test.tsx",
             "src/store/actions.test.tsx",
+            "src/store/smartCollections.test.tsx",
             "src/store/updater.test.tsx"
           )
           foreach ($suite in $unitSuites) {
@@ -98,6 +99,7 @@ jobs:
             "tests/viewsAndTabs.test.tsx",
             "tests/fileOps.test.tsx",
             "tests/gitStatus.test.tsx",
+            "tests/smartCollections.test.tsx",
             "tests/p1Productivity.test.tsx",
             "tests/diskDedupeHealth.test.tsx",
             "App.test.tsx"

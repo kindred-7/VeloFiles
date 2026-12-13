@@ -41,12 +41,16 @@ import {
   isHomeView,
   isLinuxView,
   isNonDirectoryPath,
+  isSmartView,
   isTagView,
   isVirtualView,
   keyboardZone,
   launcherOpen,
   navigate,
+  openEditSmartCollectionDialog,
   openNewFolderDialog,
+  smartCollectionForPath,
+  smartIdFromPath,
   paneGlobalSearchMeta,
   paneGridColumnCount,
   paneGridSize,
@@ -95,6 +99,7 @@ import { FileColumnsView } from "./FileColumnsView";
 import { HomeView } from "./HomeView";
 import { ShellContextMenuHost } from "./ShellContextMenu";
 import { ArchiveHeaderBanner } from "./file-list/ArchiveHeaderBanner";
+import { SmartCollectionBanner } from "./file-list/SmartCollectionBanner";
 import {
   COMPACT_LIST_COL_GAP,
   COMPACT_LIST_COL_WIDTH,
@@ -296,7 +301,7 @@ export function FileListView(props: {
   const detailsViewportWidth = signal(0);
   const detailsCols = computed(() => {
     const raw = detailsColumnWidths();
-    const isGlobal = paneIsGlobalSearch(pane());
+    const isGlobal = paneIsGlobalSearch(pane()) || isSmartView(state().path);
     const showKind = !dualPaneEnabled() && !isGlobal;
     const actionsWidth = isGlobal ? 58 : 0;
     const fixedNonName =
@@ -937,6 +942,9 @@ export function FileListView(props: {
           <If when={isArchiveView(state().path) && !paneIsGlobalSearch(pane())}>
             <ArchiveHeaderBanner path={state().path} pane={pane()} />
           </If>
+          <If when={isSmartView(state().path) && !paneIsGlobalSearch(pane())}>
+            <SmartCollectionBanner path={state().path} pane={pane()} />
+          </If>
           <If
             when={paneListingError(pane())}
         else={
@@ -1058,31 +1066,66 @@ export function FileListView(props: {
                               when={isArchiveView(state().path)}
                               else={
                                 <If
-                                  when={isLinuxView(state().path)}
+                                  when={isSmartView(state().path)}
                                   else={
-                                    <EmptyState
-                                      icon="folder"
-                                      title={t("fileList.emptyFolder")}
-                                      description={t("fileList.emptyFolderDesc")}
-                                      action={
-                                        <Button
-                                          label={t("fileList.newFolderEllipsis")}
-                                          icon="folder-plus"
-                                          variant="outline"
-                                          size="sm"
-                                          onPress={() => {
-                                            setActivePane(pane());
-                                            openNewFolderDialog();
-                                          }}
+                                    <If
+                                      when={isLinuxView(state().path)}
+                                      else={
+                                        <EmptyState
+                                          icon="folder"
+                                          title={t("fileList.emptyFolder")}
+                                          description={t("fileList.emptyFolderDesc")}
+                                          action={
+                                            <Button
+                                              label={t("fileList.newFolderEllipsis")}
+                                              icon="folder-plus"
+                                              variant="outline"
+                                              size="sm"
+                                              onPress={() => {
+                                                setActivePane(pane());
+                                                openNewFolderDialog();
+                                              }}
+                                            />
+                                          }
                                         />
                                       }
-                                    />
+                                    >
+                                      <EmptyState
+                                        icon="linux"
+                                        title={t("sidebar.wslEmpty")}
+                                        description={t("sidebar.wslEmptyDesc")}
+                                      />
+                                    </If>
                                   }
                                 >
                                   <EmptyState
-                                    icon="linux"
-                                    title={t("sidebar.wslEmpty")}
-                                    description={t("sidebar.wslEmptyDesc")}
+                                    icon={smartCollectionForPath(state().path)?.icon ?? "sparkles"}
+                                    title={
+                                      smartCollectionForPath(state().path)
+                                        ? t("smartCollections.emptyTitle")
+                                        : t("smartCollections.missingTitle")
+                                    }
+                                    description={
+                                      smartCollectionForPath(state().path)
+                                        ? t("smartCollections.emptyDesc")
+                                        : t("smartCollections.missingDesc")
+                                    }
+                                    action={
+                                      smartIdFromPath(state().path) &&
+                                      smartCollectionForPath(state().path) ? (
+                                        <Button
+                                          label={t("smartCollections.editRules")}
+                                          icon="sliders-horizontal"
+                                          variant="outline"
+                                          size="sm"
+                                          onPress={() =>
+                                            openEditSmartCollectionDialog(
+                                              smartIdFromPath(state().path)!,
+                                            )
+                                          }
+                                        />
+                                      ) : undefined
+                                    }
                                   />
                                 </If>
                               }

@@ -48,6 +48,8 @@ All presentation colors resolve from semantic tokens in light and dark appearanc
 | DiskTree mode switcher (`Analyzer` / `Duplicates` / `Health`) & filter pills | Surface/border color transition (`MOTION_CLASSES.hoverWash`, `duration-120`); view swaps cleanly without per-row list enter flicker | Instant |
 | DiskTree Duplicates & Space Health list rows & selection checkboxes | `MOTION_CLASSES.hoverWash` (`duration-120`) hover/selection wash; no per-row enter animation on virtualized `List` cells | Instant |
 | DiskTree NTFS Hardlink merge confirmation modal | `Dialog` `animation="fade"` | Instant |
+| Smart Collections sidebar section & rows | `transition-colors duration-120` hover/selected wash (`MOTION_CLASSES.hoverWash`) | Instant |
+| Smart Collection rule editor dialog & condition pickers | `Dialog` `animation="fade"`, dropdown `Menu` popup transitions, chip `MOTION_CLASSES.hoverWash` | Instant (`motion-reduce:transition-none`) |
 | Live / continuous indicator | None (directory listing is fast local I/O; brief text loading state if pending; deterministic `ProgressBar` during funnel dedupe / hardlink merge) | None |
 
 ## Keyboard & Accessibility Contract

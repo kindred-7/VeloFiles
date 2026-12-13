@@ -26,6 +26,7 @@ import {
   isLinuxView,
   isNonDirectoryPath,
   isSettingsView,
+  isSmartView,
   isTabBarDetachHovered,
   isTabBeingDragged,
   isTabSplitDropHovered,
@@ -42,6 +43,7 @@ import {
   selectTab,
   shortcutLabel,
   sidebarOpen,
+  smartCollectionForPath,
   splitPaneToNewTab,
   startTabDrag,
   TAB_BAR_DROP_SENTINEL,
@@ -341,6 +343,8 @@ export function TopTabTitleBar(props: { onCloseLastTab?: () => void }) {
                 const onLinux = () => isLinuxView(activePath());
                 const onDiskTree = () => isDiskTreeView(activePath());
                 const onArchive = () => isArchiveView(activePath());
+                const smartCol = () => smartCollectionForPath(activePath());
+                const onSmart = () => isSmartView(activePath());
                 const dropId = `tab:${tab().id}`;
                 cleanup(() => {
                   unregisterDropTarget(dropId);
@@ -451,7 +455,9 @@ export function TopTabTitleBar(props: { onCloseLastTab?: () => void }) {
                                         ? "chart-pie"
                                         : onArchive()
                                           ? "file-archive"
-                                          : tab().dualPane
+                                          : onSmart()
+                                            ? (smartCol()?.icon ?? "sparkles")
+                                            : tab().dualPane
                                             ? "columns-2"
                                             : onHome()
                                               ? "home"

@@ -18,6 +18,7 @@ import {
   saveSettingsTabState,
   SECTIONS,
   SETTINGS_KEYWORDS,
+  SMART_COLLECTIONS_KEYWORDS,
   STARTUP_GROUP_KEYWORDS,
   type SettingsSectionId,
   type ShowCardFn,
@@ -29,6 +30,7 @@ import { SettingsGeneralSection } from "./settings/SettingsGeneralSection";
 import { SettingsGitSection } from "./settings/SettingsGitSection";
 import { SettingsPreviewSection } from "./settings/SettingsPreviewSection";
 import { SettingsShortcutsSection } from "./settings/SettingsShortcutsSection";
+import { SettingsSmartSection } from "./settings/SettingsSmartSection";
 import { SettingsToolsSection } from "./settings/SettingsToolsSection";
 
 export function SettingsView() {
@@ -97,6 +99,7 @@ export function SettingsView() {
     showCard("shortcuts", SETTINGS_KEYWORDS.shortcuts) ||
     showCard("launcher", SETTINGS_KEYWORDS.launcher) ||
     showCard("disktree", DISK_TREE_KEYWORDS) ||
+    showCard("smart", SMART_COLLECTIONS_KEYWORDS) ||
     showCard("git", GIT_KEYWORDS) ||
     showCard("about", ABOUT_KEYWORDS);
 
@@ -223,6 +226,7 @@ export function SettingsView() {
             <SettingsPreviewSection showCard={showCard} />
             <SettingsShortcutsSection showCard={showCard} />
             <SettingsToolsSection showCard={showCard} cpuCount={cpuCount} />
+            <SettingsSmartSection showCard={showCard} />
             <SettingsGitSection showCard={showCard} />
             <SettingsAboutSection showCard={showCard} cpuCount={cpuCount} />
 

@@ -9,6 +9,7 @@ mod folder_size;
 mod hardlink;
 mod ops;
 mod properties;
+mod smart_query;
 mod transfer;
 mod types;
 mod watch;
@@ -21,8 +22,9 @@ pub use types::{
     ArchiveJobKind, ArchiveJobProgress, ConflictPolicy, DeleteJobProgress, DirListing,
     ExtractConflictItem, ExtractConflictRule, FileEntry, FileKind, FolderSizeEntry,
     FolderSizeJobProgress, HardlinkFailure, HardlinkJobProgress, HardlinkTaskItem, PathSegment,
-    QuickAccessItem, TransferJobProgress, TransferJobState, TransferKind, TransferPair,
-    TransferPlanItem, TransferResult,
+    QuickAccessItem, SmartConditionField, SmartConditionInput, SmartConditionOp, SmartMatchMode,
+    SmartQueryRequest, SmartQueryResult, SmartTaggedEntry, TransferJobProgress, TransferJobState,
+    TransferKind, TransferPair, TransferPlanItem, TransferResult,
 };
 
 /// Exports the `explorer-fs` native module to TSX.
@@ -591,6 +593,27 @@ impl FileSystem {
     /// Cancels if still running and releases memory held by a hardlink deduplication job.
     pub fn release_hardlink_dedupe_job(job_id: u32) {
         hardlink::release_hardlink_dedupe_job(job_id);
+    }
+
+    /// Evaluates a multi-directory smart collection query off the UI thread.
+    pub async fn query_smart_collection(
+        request: SmartQueryRequest,
+    ) -> Result<SmartQueryResult, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            blocking(move || smart_query::query_smart_collection(&request))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            smart_query::query_smart_collection(&request)
+        }
+    }
+
+    /// Validates a regular expression pattern for smart collections, returning an error string or `null`.
+    pub fn validate_smart_regex(pattern: String, case_sensitive: bool) -> Option<String> {
+        smart_query::validate_smart_regex(&pattern, case_sensitive).err()
     }
 }
 

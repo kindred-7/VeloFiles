@@ -318,3 +318,136 @@ pub struct HardlinkJobProgress {
     /// Fatal job-level error message, if any.
     pub error: Option<String>,
 }
+
+/// Logical combination mode for evaluating conditions in a smart collection query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SmartMatchMode {
+    /// Entry must satisfy every condition (logical AND).
+    All,
+    /// Entry must satisfy at least one condition (logical OR).
+    Any,
+}
+
+/// Entry attribute evaluated by a smart collection condition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SmartConditionField {
+    /// Entry file or folder display name.
+    Name,
+    /// Lowercase file extension without leading dot.
+    Extension,
+    /// Semantic file category (`FileKind`).
+    Category,
+    /// File size in bytes.
+    Size,
+    /// Entry last-modified timestamp relative to now.
+    Modified,
+    /// Whether the entry is a file or folder.
+    EntryType,
+    /// Finder-style colored tag membership.
+    Tag,
+}
+
+/// Comparison operator applied to a smart collection condition field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SmartConditionOp {
+    /// Name contains substring.
+    Contains,
+    /// Name does not contain substring.
+    NotContains,
+    /// Name starts with prefix.
+    StartsWith,
+    /// Name ends with suffix.
+    EndsWith,
+    /// Name matches exact string.
+    Equals,
+    /// Name matches `*` / `?` wildcard glob pattern.
+    Glob,
+    /// Name matches regular expression.
+    Regex,
+    /// Extension is inside comma-separated set.
+    In,
+    /// Extension is not inside comma-separated set.
+    NotIn,
+    /// Category or entry type equals target.
+    Is,
+    /// Category or entry type does not equal target.
+    IsNot,
+    /// File size strictly greater than threshold.
+    Gt,
+    /// File size greater than or equal to threshold.
+    Gte,
+    /// File size strictly less than threshold.
+    Lt,
+    /// File size less than or equal to threshold.
+    Lte,
+    /// Modified within the last N days.
+    WithinDays,
+    /// Last modified more than N days ago.
+    OlderThanDays,
+    /// Entry carries at least one colored tag.
+    HasAny,
+    /// Entry carries a specific tag color.
+    HasColor,
+    /// Entry has no colored tags.
+    Untagged,
+}
+
+/// One condition clause evaluated during a smart collection query.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SmartConditionInput {
+    /// Target entry attribute to test.
+    pub field: SmartConditionField,
+    /// Comparison operator.
+    pub op: SmartConditionOp,
+    /// String operand (pattern, comma-separated extensions, category, tag color, or `"file"`/`"folder"`).
+    pub value: String,
+    /// Numeric operand (size threshold in bytes or relative days).
+    pub number_value: Option<f64>,
+    /// Optional case-sensitivity flag for name comparisons (defaults to `false`).
+    pub case_sensitive: Option<bool>,
+}
+
+/// Tagged filesystem path snapshot passed into Rust for tag-based smart collection queries.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SmartTaggedEntry {
+    /// Absolute filesystem path.
+    pub path: String,
+    /// Assigned lowercase tag color identifiers.
+    pub tags: Vec<String>,
+}
+
+/// Query request describing a multi-directory smart collection scan.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SmartQueryRequest {
+    /// One or more absolute directory roots to scan.
+    pub roots: Vec<String>,
+    /// Whether to recurse into subdirectories.
+    pub recursive: bool,
+    /// Maximum traversal depth when `recursive` is enabled (`1` = direct children only).
+    pub max_depth: u32,
+    /// Whether hidden files and folders should be included.
+    pub include_hidden: bool,
+    /// Logical combination mode (`all` or `any`).
+    pub match_mode: SmartMatchMode,
+    /// Conditions evaluated against each discovered entry.
+    pub conditions: Vec<SmartConditionInput>,
+    /// Maximum number of matching entries to return before truncating (`0` uses default 2000).
+    pub max_results: u32,
+    /// Tagged path snapshot used when any condition evaluates `Tag`.
+    pub tagged_entries: Vec<SmartTaggedEntry>,
+}
+
+/// Outcome of a multi-directory smart collection query.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SmartQueryResult {
+    /// Matching file system entries (deduplicated across overlapping roots).
+    pub entries: Vec<FileEntry>,
+    /// Total entries visited before completion or truncation.
+    pub scanned_count: u32,
+    /// `true` when matching stopped early upon hitting `max_results`.
+    pub truncated: bool,
+    /// Query wall-clock duration in milliseconds.
+    pub elapsed_ms: f64,
+    /// Configured root paths that did not exist or were not readable directories.
+    pub missing_roots: Vec<String>,
+}

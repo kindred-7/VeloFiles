@@ -19,6 +19,7 @@ import {
   closeLauncher,
   closeProperties,
   closeQuickLook,
+  closeSmartCollectionDialog,
   closeTab,
   confirmDelete,
   conflictPrompt,
@@ -72,6 +73,7 @@ import {
   settingsOpen,
   shortcutKey,
   shortcutRecording,
+  smartCollectionDialog,
   stepQuickLook,
   switchActivePane,
   tabs,
@@ -196,6 +198,7 @@ export function canNavigateFileList(): boolean {
   return (
     shortcutRecording() === null &&
     !activeDialog() &&
+    !smartCollectionDialog() &&
     !inlineRename() &&
     !conflictPrompt() &&
     !editingPath() &&
@@ -212,6 +215,7 @@ export function canToggleQuickLook(): boolean {
   if (
     shortcutRecording() !== null ||
     activeDialog() ||
+    smartCollectionDialog() ||
     inlineRename() ||
     conflictPrompt() ||
     settingsOpen() ||
@@ -340,6 +344,7 @@ export function bindExplorerWindowKeymaps(options: {
       () => {
         if (
           activeDialog() ||
+          smartCollectionDialog() ||
           conflictPrompt() ||
           settingsOpen() ||
           quickLookEntry() ||
@@ -388,6 +393,8 @@ export function bindExplorerWindowKeymaps(options: {
           cancelConflictPrompt();
         } else if (activeDialog()) {
           closeDialog();
+        } else if (smartCollectionDialog()) {
+          closeSmartCollectionDialog();
         } else if (editingPath()) {
           setEditingPath(false);
         } else if (searchQuery()) {

@@ -41,6 +41,13 @@ import {
   tagDef,
   taggedPathsForColor,
 } from "./tags";
+import {
+  executeSmartCollectionQuery,
+  isSmartView,
+  smartCollectionDisplayName,
+  smartCollectionForPath,
+  smartIdFromPath,
+} from "./smartCollections";
 
 export type PaneId = "left" | "right";
 export type KeyboardZone = "files" | "sidebar-grid" | "sidebar-favorites" | "sidebar-tree";
@@ -67,7 +74,11 @@ export const isLinuxView = (path: string) => path === LINUX_VIEW_PATH;
 export const isVirtualView = (path: string) =>
   isHomeView(path) || isSettingsView(path) || isTrashView(path) || isDiskTreeView(path);
 export const isNonDirectoryPath = (path: string) =>
-  isVirtualView(path) || isTagView(path) || isArchiveView(path) || isLinuxView(path);
+  isVirtualView(path) ||
+  isTagView(path) ||
+  isArchiveView(path) ||
+  isLinuxView(path) ||
+  isSmartView(path);
 
 /** Normalizes a filesystem path for case-insensitive, slash-tolerant comparison on Windows. */
 export function normalizePathKey(path: string): string {
@@ -264,6 +275,10 @@ export async function loadPaneListing(path: string, hidden: boolean): Promise<Di
       getArchivePassword(archive.archivePath),
     );
   }
+  const smartId = smartIdFromPath(path);
+  if (smartId) {
+    return executeSmartCollectionQuery(smartId, hidden);
+  }
   const tagColor = tagColorFromPath(path);
   if (tagColor) {
     const requested = taggedPathsForColor(tagColor);
@@ -353,6 +368,9 @@ function paneTitle(path: string): string {
       ? folderTitleFromPath(archive.innerPath)
       : folderTitleFromPath(archive.archivePath);
   }
+  const smartCol = smartCollectionForPath(path);
+  if (smartCol) return smartCollectionDisplayName(smartCol);
+  if (isSmartView(path)) return t("smartCollections.title");
   const tagColor = tagColorFromPath(path);
   if (tagColor) return t("tags.tagTitle", { label: localizedTagLabel(tagDef(tagColor).id) });
   return isHomeView(path) ? t("common.home") : folderTitleFromPath(path);

@@ -741,7 +741,7 @@ fn validate_entry_name(name: &str) -> Result<(), String> {
 /// Matches Windows Explorer's "Hide protected operating system files":
 /// entries marked with both `FILE_ATTRIBUTE_HIDDEN` (0x2) and `FILE_ATTRIBUTE_SYSTEM` (0x4),
 /// such as `desktop.ini`, `Thumbs.db`, `$RECYCLE.BIN`, and `System Volume Information`.
-fn is_protected_system_entry(meta: Option<&fs::Metadata>) -> bool {
+pub(crate) fn is_protected_system_entry(meta: Option<&fs::Metadata>) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -759,7 +759,7 @@ fn is_protected_system_entry(meta: Option<&fs::Metadata>) -> bool {
 /// On Windows, Explorer only queries custom folder icons (`desktop.ini`, Known Folders, OneDrive,
 /// etc.) for directories carrying `FILE_ATTRIBUTE_READONLY` (0x1) or `FILE_ATTRIBUTE_SYSTEM` (0x4).
 /// Checking the already-loaded metadata flags adds zero extra filesystem syscalls.
-fn has_custom_folder_icon(is_dir: bool, meta: Option<&fs::Metadata>) -> Option<bool> {
+pub(crate) fn has_custom_folder_icon(is_dir: bool, meta: Option<&fs::Metadata>) -> Option<bool> {
     if !is_dir {
         return None;
     }
@@ -778,7 +778,7 @@ fn has_custom_folder_icon(is_dir: bool, meta: Option<&fs::Metadata>) -> Option<b
     None
 }
 
-fn is_entry_hidden(name: &str, meta: Option<&fs::Metadata>) -> bool {
+pub(crate) fn is_entry_hidden(name: &str, meta: Option<&fs::Metadata>) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

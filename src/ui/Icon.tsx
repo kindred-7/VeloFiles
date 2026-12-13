@@ -8,6 +8,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   BookOpen,
+  Box,
   Calculator,
   ChartPie,
   Check,
@@ -19,6 +20,7 @@ import {
   CircleArrowDown,
   CircleArrowUp,
   ClipboardPaste,
+  Clock,
   Cloud,
   CloudDownload,
   Columns2,
@@ -49,6 +51,7 @@ import {
   FileType,
   FileVideo,
   Film,
+  Filter,
   Folder,
   FolderInput,
   FolderOpen,
@@ -89,6 +92,8 @@ import {
   Search,
   Settings,
   Shield,
+  SlidersHorizontal,
+  Sparkles,
   Star,
   Sun,
   Tag,
@@ -200,7 +205,12 @@ export type IconName =
   | "cloud-download"
   | "loader-circle"
   | "lock"
-  | "linux";
+  | "linux"
+  | "sparkles"
+  | "clock"
+  | "box"
+  | "filter"
+  | "sliders-horizontal";
 
 export type IconTone =
   | "default"
@@ -318,6 +328,11 @@ const ICONS: Record<IconName, string> = {
   "loader-circle": LoaderCircle,
   lock: Lock,
   linux: LinuxPenguin,
+  sparkles: Sparkles,
+  clock: Clock,
+  box: Box,
+  filter: Filter,
+  "sliders-horizontal": SlidersHorizontal,
 };
 
 const TONE_CLASS: Record<IconTone, string> = {

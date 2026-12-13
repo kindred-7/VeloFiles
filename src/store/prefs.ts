@@ -216,6 +216,9 @@ interface SavedPrefs {
   previewDetailsPane3d?: boolean;
   previewDetailsPaneText?: boolean;
   diskTreeEnabled?: boolean;
+  smartCollectionsEnabled?: boolean;
+  smartCollectionsMaxDepth?: number;
+  smartCollectionsMaxResults?: number;
   diskTreeMetric?: DiskTreeMetric | "age";
   diskTreeSort?: DiskTreeSort;
   diskTreeShowHidden?: boolean;
@@ -379,6 +382,9 @@ const _previewTextMaxKb = signal<PreviewTextLimitKb>(512);
 const _previewDetailsPane3d = signal(false);
 const _previewDetailsPaneText = signal(false);
 const _diskTreeEnabled = signal(false);
+const _smartCollectionsEnabled = signal(false);
+const _smartCollectionsMaxDepth = signal(4);
+const _smartCollectionsMaxResults = signal(2000);
 const _diskTreeMetric = signal<DiskTreeMetric>("size");
 const _diskTreeSort = signal<DiskTreeSort>("metric");
 const _diskTreeShowHidden = signal(true);
@@ -608,6 +614,9 @@ function persistPrefs() {
     previewDetailsPane3d: _previewDetailsPane3d(),
     previewDetailsPaneText: _previewDetailsPaneText(),
     diskTreeEnabled: _diskTreeEnabled(),
+    smartCollectionsEnabled: _smartCollectionsEnabled(),
+    smartCollectionsMaxDepth: _smartCollectionsMaxDepth(),
+    smartCollectionsMaxResults: _smartCollectionsMaxResults(),
     diskTreeMetric: _diskTreeMetric(),
     diskTreeSort: _diskTreeSort(),
     diskTreeShowHidden: _diskTreeShowHidden(),
@@ -813,6 +822,25 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
       }
       if (typeof saved.diskTreeEnabled === "boolean") {
         _diskTreeEnabled.set(saved.diskTreeEnabled);
+      }
+      if (typeof saved.smartCollectionsEnabled === "boolean") {
+        _smartCollectionsEnabled.set(saved.smartCollectionsEnabled);
+      }
+      if (
+        typeof saved.smartCollectionsMaxDepth === "number" &&
+        Number.isFinite(saved.smartCollectionsMaxDepth)
+      ) {
+        _smartCollectionsMaxDepth.set(
+          Math.max(1, Math.min(12, Math.round(saved.smartCollectionsMaxDepth))),
+        );
+      }
+      if (
+        typeof saved.smartCollectionsMaxResults === "number" &&
+        Number.isFinite(saved.smartCollectionsMaxResults)
+      ) {
+        _smartCollectionsMaxResults.set(
+          Math.max(100, Math.min(10000, Math.round(saved.smartCollectionsMaxResults))),
+        );
       }
       if (saved.diskTreeMetric === "size" || saved.diskTreeMetric === "files") {
         _diskTreeMetric.set(saved.diskTreeMetric);
@@ -1136,6 +1164,9 @@ export const previewTextMaxKb = () => _previewTextMaxKb();
 export const previewDetailsPane3d = () => _previewDetailsPane3d();
 export const previewDetailsPaneText = () => _previewDetailsPaneText();
 export const diskTreeEnabled = () => _diskTreeEnabled();
+export const smartCollectionsEnabled = () => _smartCollectionsEnabled();
+export const smartCollectionsMaxDepth = () => _smartCollectionsMaxDepth();
+export const smartCollectionsMaxResults = () => _smartCollectionsMaxResults();
 export const diskTreeMetric = () => _diskTreeMetric();
 export const diskTreeSort = () => _diskTreeSort();
 export const diskTreeShowHidden = () => _diskTreeShowHidden();
@@ -1549,6 +1580,21 @@ export function toggleAutoCalculateFolderSizes() {
 
 export function setDiskTreeEnabled(enabled: boolean) {
   _diskTreeEnabled.set(enabled);
+  persistPrefs();
+}
+
+export function setSmartCollectionsEnabled(enabled: boolean) {
+  _smartCollectionsEnabled.set(enabled);
+  persistPrefs();
+}
+
+export function setSmartCollectionsMaxDepth(depth: number) {
+  _smartCollectionsMaxDepth.set(Math.max(1, Math.min(12, Math.round(depth))));
+  persistPrefs();
+}
+
+export function setSmartCollectionsMaxResults(limit: number) {
+  _smartCollectionsMaxResults.set(Math.max(100, Math.min(10000, Math.round(limit))));
   persistPrefs();
 }
 

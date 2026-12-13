@@ -6,6 +6,7 @@ import { invalidateFolderSizesForDir } from "./folderSizes";
 import { invalidateGitStatusForDir } from "./gitStatus";
 import {
   diskTreeEnabled,
+  smartCollectionsEnabled,
   fallbackViewModeForPath,
   gridSizeForPath,
   groupByForPath,
@@ -26,6 +27,12 @@ import {
 } from "./prefs";
 import type { SortDir, SortKey } from "../format";
 import { isTagView, tagsVersion } from "./tags";
+import {
+  isSmartView,
+  smartCollectionForPath,
+  smartCollectionsVersion,
+  smartCollectionUsesTags,
+} from "./smartCollections";
 import {
   createDiskTreeSessionRegistry,
   executeGlobalSearchQuery,
@@ -252,10 +259,14 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     if (isVirtualView(path)) return undefined;
     const hidden = showHidden() ? 1 : 0;
     const tick = _leftRefreshTick();
-    const tagVer = isTagView(path) ? tagsVersion() : 0;
+    const tagVer =
+      isTagView(path) || (isSmartView(path) && smartCollectionUsesTags(smartCollectionForPath(path)))
+        ? tagsVersion()
+        : 0;
+    const smartVer = isSmartView(path) ? smartCollectionsVersion() : 0;
     const pwVer = isArchiveView(path) ? archivePasswordsVersion() : 0;
     const wslVer = isLinuxView(path) ? wslVersion() : 0;
-    return `${path}\0${hidden}\0${tick}\0${tagVer}\0${pwVer}\0${wslVer}`;
+    return `${path}\0${hidden}\0${tick}\0${tagVer}\0${pwVer}\0${wslVer}\0${smartVer}`;
   });
 
   const _leftListing = resource(
@@ -273,10 +284,14 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     if (isVirtualView(path)) return undefined;
     const hidden = showHidden() ? 1 : 0;
     const tick = _rightRefreshTick();
-    const tagVer = isTagView(path) ? tagsVersion() : 0;
+    const tagVer =
+      isTagView(path) || (isSmartView(path) && smartCollectionUsesTags(smartCollectionForPath(path)))
+        ? tagsVersion()
+        : 0;
+    const smartVer = isSmartView(path) ? smartCollectionsVersion() : 0;
     const pwVer = isArchiveView(path) ? archivePasswordsVersion() : 0;
     const wslVer = isLinuxView(path) ? wslVersion() : 0;
-    return `${path}\0${hidden}\0${tick}\0${tagVer}\0${pwVer}\0${wslVer}`;
+    return `${path}\0${hidden}\0${tick}\0${tagVer}\0${pwVer}\0${wslVer}\0${smartVer}`;
   });
 
   const _rightListing = resource(
@@ -998,6 +1013,47 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     schedulePersistTabSession();
   }
 
+  function closeOwnSmartTabs() {
+    const list = _tabs();
+    const hasAny = list.some(
+      (t) => isSmartView(t.left.path) || (t.dualPane && isSmartView(t.right.path)),
+    );
+    if (!hasAny) return;
+    const nextList: ExplorerTab[] = [];
+    for (const tab of list) {
+      const leftSmart = isSmartView(tab.left.path);
+      const rightSmart = tab.dualPane && isSmartView(tab.right.path);
+      if (tab.dualPane && (leftSmart || rightSmart)) {
+        nextList.push({
+          ...tab,
+          left: leftSmart ? makePane(HOME_VIEW_PATH) : tab.left,
+          right: rightSmart ? makePane(HOME_VIEW_PATH) : tab.right,
+        });
+      } else if (!leftSmart) {
+        nextList.push(tab);
+      }
+    }
+    batch(() => {
+      if (nextList.length === 0) {
+        const first = list[0];
+        const resetTab: ExplorerTab = {
+          ...first,
+          left: makePane(HOME_VIEW_PATH),
+          dualPane: false,
+          activePane: "left",
+        };
+        _tabs.set([resetTab]);
+        _activeTabId.set(resetTab.id);
+      } else {
+        _tabs.set(nextList);
+        if (!nextList.some((t) => t.id === _activeTabId())) {
+          _activeTabId.set(nextList[0].id);
+        }
+      }
+    });
+    schedulePersistTabSession();
+  }
+
   function closeTab(id: string) {
     const list = _tabs();
     if (list.length <= 1) return;
@@ -1169,6 +1225,9 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     const resolvePath = (p: string): string => {
       if (isDiskTreeView(p) && !diskTreeEnabled()) {
         return diskTreeTargetFromPath(p) ?? HOME_VIEW_PATH;
+      }
+      if (isSmartView(p) && !smartCollectionsEnabled()) {
+        return HOME_VIEW_PATH;
       }
       return p;
     };
@@ -1627,6 +1686,7 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     openDiskTree,
     closeDiskTree,
     closeOwnDiskTreeTabs,
+    closeOwnSmartTabs,
     closeTab,
     closeOtherTabs,
     closeTabsToLeft,

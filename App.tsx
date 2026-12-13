@@ -34,6 +34,7 @@ import { ServiceUpdateBanner } from "./src/components/ServiceUpdateBanner";
 import { SettingsView } from "./src/components/SettingsView";
 import { ShelfPanel } from "./src/components/ShelfPanel";
 import { Sidebar } from "./src/components/Sidebar";
+import { SmartCollectionDialog } from "./src/components/SmartCollectionDialog";
 import { StatusBar } from "./src/components/StatusBar";
 import { ToastStack } from "./src/components/ToastStack";
 import { TopTabTitleBar } from "./src/components/TopTabTitleBar";
@@ -316,6 +317,7 @@ function App(props: { windowId: string; onCloseWindow: () => void }) {
 
       <ExplorerDialogs />
       <BatchRenameDialog />
+      <SmartCollectionDialog />
       <TransferConflictDialog />
       <FileDragGhost />
       <PropertiesDialog />

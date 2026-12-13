@@ -273,6 +273,12 @@ export function closeAllDiskTreeTabs() {
   DiskTree.cancelAll();
 }
 
+export function closeAllSmartTabs() {
+  for (const store of _tabsStores.values()) {
+    store.closeOwnSmartTabs();
+  }
+}
+
 export const closeTab = (id: string) => currentTabsStore().closeTab(id);
 export const closeOtherTabs = (id: string) => currentTabsStore().closeOtherTabs(id);
 export const closeTabsToLeft = (id: string) => currentTabsStore().closeTabsToLeft(id);
