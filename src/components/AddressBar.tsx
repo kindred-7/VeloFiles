@@ -38,6 +38,7 @@ import {
   quickSearchEnabled,
   smartCollectionDisplayName,
   smartCollectionForPath,
+  smartCollectionsDefaultRecursive,
   smartCollectionsEnabled,
   smartCollectionsMaxDepth,
   recentPaths,
@@ -765,7 +766,7 @@ export function AddressBar(props: {
                     name: q,
                     icon: "sparkles",
                     roots: [dir],
-                    recursive: true,
+                    recursive: smartCollectionsDefaultRecursive(),
                     maxDepth: smartCollectionsMaxDepth(),
                     matchMode: "all",
                     conditions: [

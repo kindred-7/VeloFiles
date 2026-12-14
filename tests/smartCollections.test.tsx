@@ -44,18 +44,29 @@ test("Smart Collections are opt-in: hidden by default, enabled via Settings, and
     await app.waitFor("App.tsx");
 
     // 1. Hidden by default when smartCollectionsEnabled is false
+    expect(await app.count("id:sidebar-smart-tab-btn")).toBe(0);
     expect(await app.count("id:sidebar-smart-section")).toBe(0);
 
-    // 2. Open Settings -> Smart Collections & Rules and enable the toggle
+    // 2. Open Settings -> Smart Collections and enable the toggle
     await app.press("label:Settings");
     await app.waitFor("id:settings-view");
     await app.press("id:settings-nav-smart");
     await app.waitFor("id:settings-smart-toggle");
     await app.press("id:settings-smart-toggle");
 
-    // 3. Sidebar section appears immediately with our collection
+    // 3. Smart Collections tab appears inside Sidebar Favorites/Tags/Smart section & Settings list appears
+    await app.waitFor("id:sidebar-smart-tab-btn");
+    await app.press("id:sidebar-smart-tab-btn");
     await app.waitFor("id:sidebar-smart-section");
     await app.waitFor("id:sidebar-smart-e2e-reports");
+    await app.waitFor("id:settings-smart-col-e2e-reports");
+
+    // 3b. Edit collection directly from Settings list (stays in Settings, no navigation)
+    await app.press("id:settings-smart-edit-e2e-reports");
+    await app.waitFor("id:smart-collection-dialog");
+    await app.press("id:smart-dialog-save-btn");
+    await app.waitFor("id:smart-collection-dialog", { state: "gone" });
+    await app.waitFor("id:settings-smart-col-e2e-reports");
 
     // 4. Click collection in sidebar -> opens smart:// view with banner & matched files from both roots
     await app.press("id:sidebar-smart-e2e-reports");
@@ -82,11 +93,12 @@ test("Smart Collections are opt-in: hidden by default, enabled via Settings, and
     await app.waitFor("id:smart-collection-banner");
     await app.waitFor("ignore.txt");
 
-    // 7. Disable Smart Collections in Settings -> sidebar hides and smart:// tabs are closed/reset
+    // 7. Disable Smart Collections in Settings -> sidebar tab hides and smart:// tabs are closed/reset
     await app.press("label:Settings");
     await app.waitFor("id:settings-view");
     await app.press("id:settings-nav-smart");
     await app.press("id:settings-smart-toggle");
+    await app.waitFor("id:sidebar-smart-tab-btn", { state: "gone" });
     await app.waitFor("id:sidebar-smart-section", { state: "gone" });
   } finally {
     FileSystem.deleteEntries([fixture]);
@@ -117,11 +129,15 @@ test("Folder Auto-Tidy banner previews Dry-Run plan, skips unchecked items, appl
     const app = await open(APP_ENTRY, {
       ...DESKTOP,
       storage: {
-        "explorer.prefs.v1": JSON.stringify({ smartCollectionsEnabled: true }),
+        "explorer.prefs.v1": JSON.stringify({ tidyEnabled: true }),
         "explorer.tidyRules.v1": JSON.stringify(customTidyRules),
       },
     });
     await app.waitFor("App.tsx");
+
+    // Sidebar Smart Collections tab stays hidden when only Auto-Tidy is enabled
+    expect(await app.count("id:sidebar-smart-tab-btn")).toBe(0);
+    expect(await app.count("id:sidebar-smart-section")).toBe(0);
 
     // Navigate to fixture folder -> Auto-Tidy banner appears
     await enterFolder(app, fixture);
@@ -195,10 +211,13 @@ test("Settings supports Auto-Watch toggle, JSON rule import/export dialog, and A
     });
     await app.waitFor("App.tsx");
 
-    // 1. Open Settings -> Smart Collections & Rules, enable Auto-Watch, and import a JSON bundle
+    // 1. Open Settings -> Auto-Tidy, enable Auto-Tidy + Auto-Watch, and import a JSON bundle
     await app.press("label:Settings");
     await app.waitFor("id:settings-view");
-    await app.press("id:settings-nav-smart");
+    await app.press("id:settings-nav-tidy");
+    await app.waitFor("id:settings-tidy-toggle");
+    expect(await app.count("id:settings-tidy-autowatch-toggle")).toBe(0);
+    await app.press("id:settings-tidy-toggle");
     await app.waitFor("id:settings-tidy-autowatch-toggle");
     await app.press("id:settings-tidy-autowatch-toggle");
 
@@ -208,7 +227,9 @@ test("Settings supports Auto-Watch toggle, JSON rule import/export dialog, and A
     await app.press("id:rules-import-commit-btn");
     await app.waitFor("id:smart-rules-transfer-dialog", { state: "gone" });
 
-    // Imported Smart Collection appears in Sidebar & imported rule appears in Settings
+    // Imported Smart Collection appears in Sidebar Smart tab & imported rule appears in Settings
+    await app.waitFor("id:sidebar-smart-tab-btn");
+    await app.press("id:sidebar-smart-tab-btn");
     await app.waitFor("id:sidebar-smart-imp-col-1");
     await app.waitFor("id:settings-tidy-rule-imp-rule-1");
 
@@ -219,10 +240,10 @@ test("Settings supports Auto-Watch toggle, JSON rule import/export dialog, and A
     await app.waitFor("ImportedDocs");
     expect(await app.count("doc_a.pdf")).toBe(0);
 
-    // 3. Open Settings -> Audit Log shows run with one-click Rollback -> restores doc_a.pdf!
+    // 3. Open Settings -> Auto-Tidy Audit Log shows run with one-click Rollback -> restores doc_a.pdf!
     await app.press("label:Settings");
     await app.waitFor("id:settings-view");
-    await app.press("id:settings-nav-smart");
+    await app.press("id:settings-nav-tidy");
     await app.waitFor("Rollback");
     await app.press("label:Rollback >> nth=0");
     await app.waitFor("Rolled back");

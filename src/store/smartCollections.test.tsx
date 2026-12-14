@@ -16,6 +16,7 @@ import {
   smartIdFromPath,
   smartQueryMetaFor,
   smartViewPath,
+  sortConditionsSelectedFirst,
   updateSmartCollection,
   validateSmartCollectionDraft,
 } from "./smartCollections";
@@ -148,6 +149,61 @@ test("CRUD operations and executeSmartCollectionQuery match real files across mu
     expect(deleteSmartCollection(created.id)).toBe(true);
     expect(deleteSmartCollection(copy!.id)).toBe(true);
     expect(smartCollections().length).toBe(0);
+  } finally {
+    FileSystem.deleteEntries([fixture]);
+  }
+});
+
+test("selectConditions matches only checked conditions using matchMode and sorts checked first", async () => {
+  const fixture = makeTempFixture("select-conds");
+  try {
+    FileSystem.writeTextFile(`${fixture}\\alpha.pdf`, "a");
+    FileSystem.writeTextFile(`${fixture}\\beta.txt`, "b");
+    FileSystem.writeTextFile(`${fixture}\\gamma.stl`, "c");
+
+    const sorted = sortConditionsSelectedFirst([
+      { id: "c1", field: "extension", op: "in", value: "stl", enabled: false },
+      { id: "c2", field: "extension", op: "in", value: "pdf", enabled: true },
+      { id: "c3", field: "name", op: "contains", value: "beta", enabled: false },
+      { id: "c4", field: "name", op: "contains", value: "alpha", enabled: true },
+    ]);
+    expect(sorted.map((c) => c.id)).toEqual(["c2", "c4", "c1", "c3"]);
+
+    // Rejects when selectConditions is on but 0 conditions are checked
+    expect(
+      validateSmartCollectionDraft({
+        name: "Empty Checked",
+        icon: "sparkles",
+        roots: [fixture],
+        recursive: false,
+        maxDepth: 1,
+        matchMode: "all",
+        selectConditions: true,
+        conditions: [{ id: "u1", field: "extension", op: "in", value: "pdf", enabled: false }],
+      }),
+    ).not.toBe(null);
+
+    setSmartCollectionsForTest([]);
+    const col = createSmartCollection({
+      name: "Selected Subset",
+      icon: "sparkles",
+      roots: [fixture],
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "any",
+      selectConditions: true,
+      conditions: [
+        { id: "u1", field: "extension", op: "in", value: "stl", enabled: false },
+        { id: "u2", field: "extension", op: "in", value: "pdf", enabled: true },
+        { id: "u3", field: "extension", op: "in", value: "txt", enabled: true },
+      ],
+    });
+    // Saved list automatically puts checked conditions first
+    expect(col.conditions.map((c) => c.id)).toEqual(["u2", "u3", "u1"]);
+
+    // Only checked pdf + txt match (stl is unchecked -> ignored)
+    const res = await executeSmartCollectionQuery(col.id, false);
+    expect(res.entries.map((e) => e.name).sort()).toEqual(["alpha.pdf", "beta.txt"]);
   } finally {
     FileSystem.deleteEntries([fixture]);
   }

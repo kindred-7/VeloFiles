@@ -12,8 +12,10 @@ import {
   isDraggingFolders,
   isDropTargetHovered,
   isFileDragFromSidebar,
+  isSmartView,
   moveSidebarShortcut,
   navigate,
+  openCreateSmartCollectionDialog,
   openNewTab,
   pinDroppedFolders,
   quickGridItems,
@@ -21,6 +23,7 @@ import {
   removeFavorite,
   resolveShortcutNavigationPath,
   setKeyboardZone,
+  smartCollectionsEnabled,
   TAG_COLORS,
   tagCounts,
   tagDroppedUrisWithColor,
@@ -32,6 +35,7 @@ import {
 import {
   ContextMenu,
   Icon,
+  IconButton,
   MenuItem,
   MenuSeparator,
   MOTION_CLASSES,
@@ -40,6 +44,7 @@ import {
   TruncatedText,
 } from "../../ui";
 import { FolderShortcutIcon } from "../FileEntryIcon";
+import { SidebarSmartList } from "./SidebarSmartSection";
 import {
   normalizeSidebarPath,
   quickTone,
@@ -61,7 +66,7 @@ export function SidebarFavoritesSection(props: {
   isShortcutCursor: (zone: "sidebar-favorites" | "sidebar-grid", path: string) => boolean;
   onFocusShortcut: (path: string) => void;
 }) {
-  const favTab = signal<"favorites" | "tags">("favorites");
+  const favTab = signal<"favorites" | "tags" | "smart">("favorites");
   const extDropFolder = signal<string | null>(null);
   const extDropFavorites = signal(false);
   const extDropTag = signal<TagColor | null>(null);
@@ -69,7 +74,13 @@ export function SidebarFavoritesSection(props: {
   const draggingFolders = () => !isFileDragFromSidebar() && isDraggingFolders();
   const internalFavDropHovered = () =>
     isDropTargetHovered(FAVORITES_DROP_ID) || isDropTargetHovered(FAV_TAB_DROP_ID);
-  const activeFavTab = () => (fileTagsEnabled() ? favTab() : "favorites");
+  const hasTabs = () => fileTagsEnabled() || smartCollectionsEnabled();
+  const activeFavTab = (): "favorites" | "tags" | "smart" => {
+    const cur = favTab();
+    if (cur === "tags" && !fileTagsEnabled()) return "favorites";
+    if (cur === "smart" && !smartCollectionsEnabled()) return "favorites";
+    return cur;
+  };
   const totalTaggedCount = () => {
     const counts = tagCounts();
     return TAG_COLORS.reduce((sum, tag) => sum + counts[tag.id], 0);
@@ -77,10 +88,21 @@ export function SidebarFavoritesSection(props: {
   const showFavZone = () =>
     customFavorites().length > 0 ||
     fileTagsEnabled() ||
+    smartCollectionsEnabled() ||
     props.drag.dragState()?.zone === "grid" ||
     extDropFavorites() ||
     props.isExternalDragOver() ||
     draggingFolders();
+
+  let prevWasSmartPath = false;
+  effect(() => {
+    const isSmart = isSmartView(currentPath());
+    if (isSmart && !prevWasSmartPath && smartCollectionsEnabled()) {
+      favTab.set("smart");
+      props.setFavoritesOpen(true);
+    }
+    prevWasSmartPath = isSmart;
+  });
 
   effect(() => {
     if (!showFavZone() || activeFavTab() !== "favorites") {
@@ -181,7 +203,7 @@ export function SidebarFavoritesSection(props: {
         }`}
       >
         <If
-          when={fileTagsEnabled()}
+          when={hasTabs()}
           else={
             <View class="flex-row items-center">
               <SectionHeader
@@ -240,7 +262,7 @@ export function SidebarFavoritesSection(props: {
                   } ${MOTION_CLASSES.hoverWash}`}
                 >
                   <Text
-                    class={`text-xs ${
+                    class={`truncate text-xs ${
                       activeFavTab() === "favorites"
                         ? "font-semibold text-foreground"
                         : "font-medium text-muted-foreground"
@@ -250,61 +272,106 @@ export function SidebarFavoritesSection(props: {
                   </Text>
                 </BaseButton>
               </View>
-              <View
-                ref={(r) =>
-                  registerDropTarget({
-                    id: TAGS_TAB_DROP_ID,
-                    kind: "tags-tab",
-                    priority: 23,
-                    ref: r,
-                    getDestPath: () => TAGS_TAB_DROP_SENTINEL,
-                    getLabel: () => t("common.tags"),
-                  })
-                }
-                onFileDragEnter={() => {
-                  favTab.set("tags");
-                  props.setFavoritesOpen(true);
-                }}
-                class="flex-1"
-              >
-                <BaseButton
-                  testID="sidebar-tags-tab-btn"
-                  selected={activeFavTab() === "tags"}
-                  accessibilityLabel={t("sidebar.tagsTab")}
-                  onPress={() => {
+              <If when={fileTagsEnabled()}>
+                <View
+                  ref={(r) =>
+                    registerDropTarget({
+                      id: TAGS_TAB_DROP_ID,
+                      kind: "tags-tab",
+                      priority: 23,
+                      ref: r,
+                      getDestPath: () => TAGS_TAB_DROP_SENTINEL,
+                      getLabel: () => t("common.tags"),
+                    })
+                  }
+                  onFileDragEnter={() => {
                     favTab.set("tags");
                     props.setFavoritesOpen(true);
                   }}
-                  class={`min-h-6 w-full flex-row items-center justify-center gap-1 rounded-sm px-1.5 py-0.5 focus-visible:outline-none ${
-                    isDropTargetHovered(TAGS_TAB_DROP_ID)
-                      ? "bg-primary/20"
-                      : activeFavTab() === "tags"
+                  class="flex-1"
+                >
+                  <BaseButton
+                    testID="sidebar-tags-tab-btn"
+                    selected={activeFavTab() === "tags"}
+                    accessibilityLabel={t("sidebar.tagsTab")}
+                    onPress={() => {
+                      favTab.set("tags");
+                      props.setFavoritesOpen(true);
+                    }}
+                    class={`min-h-6 w-full flex-row items-center justify-center gap-1 rounded-sm px-1.5 py-0.5 focus-visible:outline-none ${
+                      isDropTargetHovered(TAGS_TAB_DROP_ID)
+                        ? "bg-primary/20"
+                        : activeFavTab() === "tags"
+                          ? "bg-card shadow-2xs"
+                          : "hover:bg-sidebar-accent"
+                    } ${MOTION_CLASSES.hoverWash}`}
+                  >
+                    <Text
+                      class={`truncate text-xs ${
+                        activeFavTab() === "tags"
+                          ? "font-semibold text-foreground"
+                          : "font-medium text-muted-foreground"
+                      }`}
+                    >
+                      {t("common.tags")}
+                    </Text>
+                    <If when={totalTaggedCount() > 0}>
+                      <Text class="text-[10px] text-muted-foreground tabular-nums">
+                        {totalTaggedCount()}
+                      </Text>
+                    </If>
+                  </BaseButton>
+                </View>
+              </If>
+              <If when={smartCollectionsEnabled()}>
+                <View class="flex-1">
+                  <BaseButton
+                    testID="sidebar-smart-tab-btn"
+                    selected={activeFavTab() === "smart"}
+                    accessibilityLabel={t("sidebar.smartTab")}
+                    onPress={() => {
+                      favTab.set("smart");
+                      props.setFavoritesOpen(true);
+                    }}
+                    class={`min-h-6 w-full flex-row items-center justify-center gap-1 rounded-sm px-1.5 py-0.5 focus-visible:outline-none ${
+                      activeFavTab() === "smart"
                         ? "bg-card shadow-2xs"
                         : "hover:bg-sidebar-accent"
-                  } ${MOTION_CLASSES.hoverWash}`}
-                >
-                  <Text
-                    class={`text-xs ${
-                      activeFavTab() === "tags"
-                        ? "font-semibold text-foreground"
-                        : "font-medium text-muted-foreground"
-                    }`}
+                    } ${MOTION_CLASSES.hoverWash}`}
                   >
-                    {t("common.tags")}
-                  </Text>
-                  <If when={totalTaggedCount() > 0}>
-                    <Text class="text-[10px] text-muted-foreground tabular-nums">
-                      {totalTaggedCount()}
+                    <Text
+                      class={`truncate text-xs ${
+                        activeFavTab() === "smart"
+                          ? "font-semibold text-foreground"
+                          : "font-medium text-muted-foreground"
+                      }`}
+                    >
+                      {t("sidebar.smartTabLabel")}
                     </Text>
-                  </If>
-                </BaseButton>
-              </View>
+                  </BaseButton>
+                </View>
+              </If>
             </View>
+            <If when={activeFavTab() === "smart"}>
+              <IconButton
+                testID="sidebar-smart-add-btn"
+                icon="plus"
+                size="xs"
+                tooltip={t("smartCollections.newCollection")}
+                accessibilityLabel={t("smartCollections.newCollection")}
+                onPress={() => openCreateSmartCollectionDialog()}
+                class="size-6 shrink-0"
+              />
+            </If>
           </View>
         </If>
         <If when={props.favoritesOpen()}>
-          <If
-            when={activeFavTab() === "tags"}
+          <If when={activeFavTab() === "smart"}>
+            <SidebarSmartList />
+          </If>
+          <If when={activeFavTab() !== "smart"}>
+            <If
+              when={activeFavTab() === "tags"}
             else={
               <If
                 when={customFavorites().length > 0}
@@ -543,6 +610,7 @@ export function SidebarFavoritesSection(props: {
                 }}
               </Each>
             </View>
+          </If>
           </If>
         </If>
       </View>

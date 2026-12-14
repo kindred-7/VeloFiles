@@ -28,7 +28,6 @@ import { SidebarCloudSection } from "./sidebar/SidebarCloudSection";
 import { SidebarFavoritesSection } from "./sidebar/SidebarFavoritesSection";
 import { SidebarFooter } from "./sidebar/SidebarFooter";
 import { SidebarQuickGrid } from "./sidebar/SidebarQuickGrid";
-import { SidebarSmartSection } from "./sidebar/SidebarSmartSection";
 import {
   normalizeSidebarPath,
   SidebarShortcutsKeymap,
@@ -115,7 +114,7 @@ export function Sidebar() {
 
         <Separator class="my-0" />
 
-        {/* Draggable Favorites / Tags Tabbed Section */}
+        {/* Draggable Favorites / Tags / Smart Collections Tabbed Section */}
         <SidebarFavoritesSection
           drag={drag}
           favoritesOpen={() => favoritesOpen()}
@@ -125,9 +124,6 @@ export function Sidebar() {
           isShortcutCursor={isShortcutCursor}
           onFocusShortcut={(p) => focusedShortcutPath.set(p)}
         />
-
-        {/* Opt-in Dynamic Smart Collections Section */}
-        <SidebarSmartSection />
 
         {/* Cloud Drives (OneDrive, iCloud, Dropbox, Google Drive, Nutstore, etc.) */}
         <SidebarCloudSection />

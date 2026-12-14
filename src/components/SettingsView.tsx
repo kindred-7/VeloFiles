@@ -8,6 +8,7 @@ import { activeTabId, currentWindowId } from "../store";
 import { Icon, IconButton, Input, MOTION_CLASSES, Text } from "../ui";
 import {
   ABOUT_KEYWORDS,
+  AUTO_TIDY_KEYWORDS,
   clearRequestedSettingsSection,
   DISK_TREE_KEYWORDS,
   getSettingsTabState,
@@ -31,6 +32,7 @@ import { SettingsGitSection } from "./settings/SettingsGitSection";
 import { SettingsPreviewSection } from "./settings/SettingsPreviewSection";
 import { SettingsShortcutsSection } from "./settings/SettingsShortcutsSection";
 import { SettingsSmartSection } from "./settings/SettingsSmartSection";
+import { SettingsTidySection } from "./settings/SettingsTidySection";
 import { SettingsToolsSection } from "./settings/SettingsToolsSection";
 
 export function SettingsView() {
@@ -100,6 +102,7 @@ export function SettingsView() {
     showCard("launcher", SETTINGS_KEYWORDS.launcher) ||
     showCard("disktree", DISK_TREE_KEYWORDS) ||
     showCard("smart", SMART_COLLECTIONS_KEYWORDS) ||
+    showCard("tidy", AUTO_TIDY_KEYWORDS) ||
     showCard("git", GIT_KEYWORDS) ||
     showCard("about", ABOUT_KEYWORDS);
 
@@ -227,6 +230,7 @@ export function SettingsView() {
             <SettingsShortcutsSection showCard={showCard} />
             <SettingsToolsSection showCard={showCard} cpuCount={cpuCount} />
             <SettingsSmartSection showCard={showCard} />
+            <SettingsTidySection showCard={showCard} />
             <SettingsGitSection showCard={showCard} />
             <SettingsAboutSection showCard={showCard} cpuCount={cpuCount} />
 

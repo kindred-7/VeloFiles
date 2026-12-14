@@ -217,8 +217,11 @@ interface SavedPrefs {
   previewDetailsPaneText?: boolean;
   diskTreeEnabled?: boolean;
   smartCollectionsEnabled?: boolean;
+  smartCollectionsDefaultRecursive?: boolean;
   smartCollectionsMaxDepth?: number;
   smartCollectionsMaxResults?: number;
+  smartQuickFolders?: string[];
+  tidyEnabled?: boolean;
   tidyBannerEnabled?: boolean;
   tidyAutoWatchEnabled?: boolean;
   tidyAutoWatchDebounceSec?: number;
@@ -386,8 +389,11 @@ const _previewDetailsPane3d = signal(false);
 const _previewDetailsPaneText = signal(false);
 const _diskTreeEnabled = signal(false);
 const _smartCollectionsEnabled = signal(false);
+const _smartCollectionsDefaultRecursive = signal(true);
 const _smartCollectionsMaxDepth = signal(4);
 const _smartCollectionsMaxResults = signal(2000);
+const _smartQuickFolders = signal<string[]>([]);
+const _tidyEnabled = signal(false);
 const _tidyBannerEnabled = signal(true);
 const _tidyAutoWatchEnabled = signal(false);
 const _tidyAutoWatchDebounceSec = signal(4);
@@ -621,8 +627,11 @@ function persistPrefs() {
     previewDetailsPaneText: _previewDetailsPaneText(),
     diskTreeEnabled: _diskTreeEnabled(),
     smartCollectionsEnabled: _smartCollectionsEnabled(),
+    smartCollectionsDefaultRecursive: _smartCollectionsDefaultRecursive(),
     smartCollectionsMaxDepth: _smartCollectionsMaxDepth(),
     smartCollectionsMaxResults: _smartCollectionsMaxResults(),
+    smartQuickFolders: _smartQuickFolders(),
+    tidyEnabled: _tidyEnabled(),
     tidyBannerEnabled: _tidyBannerEnabled(),
     tidyAutoWatchEnabled: _tidyAutoWatchEnabled(),
     tidyAutoWatchDebounceSec: _tidyAutoWatchDebounceSec(),
@@ -835,12 +844,15 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
       if (typeof saved.smartCollectionsEnabled === "boolean") {
         _smartCollectionsEnabled.set(saved.smartCollectionsEnabled);
       }
+      if (typeof saved.smartCollectionsDefaultRecursive === "boolean") {
+        _smartCollectionsDefaultRecursive.set(saved.smartCollectionsDefaultRecursive);
+      }
       if (
         typeof saved.smartCollectionsMaxDepth === "number" &&
         Number.isFinite(saved.smartCollectionsMaxDepth)
       ) {
         _smartCollectionsMaxDepth.set(
-          Math.max(1, Math.min(12, Math.round(saved.smartCollectionsMaxDepth))),
+          Math.max(1, Math.min(4, Math.round(saved.smartCollectionsMaxDepth))),
         );
       }
       if (
@@ -850,6 +862,23 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
         _smartCollectionsMaxResults.set(
           Math.max(100, Math.min(10000, Math.round(saved.smartCollectionsMaxResults))),
         );
+      }
+      if (Array.isArray(saved.smartQuickFolders)) {
+        const seen = new Set<string>();
+        const cleaned: string[] = [];
+        for (const item of saved.smartQuickFolders) {
+          if (typeof item !== "string") continue;
+          const trimmed = item.trim();
+          if (!trimmed) continue;
+          const key = normalizeFolderKey(trimmed);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          cleaned.push(trimmed);
+        }
+        _smartQuickFolders.set(cleaned);
+      }
+      if (typeof saved.tidyEnabled === "boolean") {
+        _tidyEnabled.set(saved.tidyEnabled);
       }
       if (typeof saved.tidyBannerEnabled === "boolean") {
         _tidyBannerEnabled.set(saved.tidyBannerEnabled);
@@ -1188,8 +1217,11 @@ export const previewDetailsPane3d = () => _previewDetailsPane3d();
 export const previewDetailsPaneText = () => _previewDetailsPaneText();
 export const diskTreeEnabled = () => _diskTreeEnabled();
 export const smartCollectionsEnabled = () => _smartCollectionsEnabled();
+export const smartCollectionsDefaultRecursive = () => _smartCollectionsDefaultRecursive();
 export const smartCollectionsMaxDepth = () => _smartCollectionsMaxDepth();
 export const smartCollectionsMaxResults = () => _smartCollectionsMaxResults();
+export const smartQuickFolders = () => _smartQuickFolders();
+export const tidyEnabled = () => _tidyEnabled();
 export const tidyBannerEnabled = () => _tidyBannerEnabled();
 export const tidyAutoWatchEnabled = () => _tidyAutoWatchEnabled();
 export const tidyAutoWatchDebounceSec = () => _tidyAutoWatchDebounceSec();
@@ -1614,13 +1646,47 @@ export function setSmartCollectionsEnabled(enabled: boolean) {
   persistPrefs();
 }
 
+export function setSmartCollectionsDefaultRecursive(enabled: boolean) {
+  _smartCollectionsDefaultRecursive.set(enabled);
+  persistPrefs();
+}
+
 export function setSmartCollectionsMaxDepth(depth: number) {
-  _smartCollectionsMaxDepth.set(Math.max(1, Math.min(12, Math.round(depth))));
+  _smartCollectionsMaxDepth.set(Math.max(1, Math.min(4, Math.round(depth))));
   persistPrefs();
 }
 
 export function setSmartCollectionsMaxResults(limit: number) {
   _smartCollectionsMaxResults.set(Math.max(100, Math.min(10000, Math.round(limit))));
+  persistPrefs();
+}
+
+function normalizeFolderKey(path: string): string {
+  const norm = path.trim().replace(/\//g, "\\").toLowerCase();
+  if (norm.length <= 3) return norm;
+  return norm.replace(/\\+$/, "");
+}
+
+export function addSmartQuickFolder(rawPath: string): boolean {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return false;
+  const key = normalizeFolderKey(trimmed);
+  if (_smartQuickFolders().some((p) => normalizeFolderKey(p) === key)) {
+    return false;
+  }
+  _smartQuickFolders.update((list) => [...list, trimmed]);
+  persistPrefs();
+  return true;
+}
+
+export function removeSmartQuickFolder(rawPath: string): void {
+  const key = normalizeFolderKey(rawPath);
+  _smartQuickFolders.update((list) => list.filter((p) => normalizeFolderKey(p) !== key));
+  persistPrefs();
+}
+
+export function setTidyEnabled(enabled: boolean) {
+  _tidyEnabled.set(enabled);
   persistPrefs();
 }
 

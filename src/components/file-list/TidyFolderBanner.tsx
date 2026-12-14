@@ -7,9 +7,9 @@ import {
   openSettings,
   openTidyDryRunForFolder,
   planFolderTidy,
-  smartCollectionsEnabled,
   tagsVersion,
   tidyBannerEnabled,
+  tidyEnabled,
   tidyRulesForFolder,
   tidyRulesVersion,
 } from "../../store";
@@ -20,7 +20,7 @@ export function TidyFolderBanner(props: { path: string; entryKey: string }) {
   const runningNow = signal(false);
 
   const matchingRules = computed(() => {
-    if (!smartCollectionsEnabled() || !tidyBannerEnabled()) return [];
+    if (!tidyEnabled() || !tidyBannerEnabled()) return [];
     if (!props.path || isNonDirectoryPath(props.path)) return [];
     void tidyRulesVersion();
     return tidyRulesForFolder(props.path);
@@ -130,7 +130,7 @@ export function TidyFolderBanner(props: { path: string; entryKey: string }) {
               variant="ghost"
               size="xs"
               onPress={() => {
-                requestSettingsSection("smart");
+                requestSettingsSection("tidy");
                 openSettings();
               }}
             />

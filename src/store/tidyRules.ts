@@ -23,9 +23,12 @@ import { pushUndo } from "./actionsHistory";
 import { invalidateFolderSizesForPaths } from "./folderSizes";
 import { smartCollectionsMaxResults } from "./prefs";
 import {
+  activeSmartConditions,
   importSmartCollectionsData,
   nextConditionId,
+  sanitizeSmartCollection,
   smartCollections,
+  sortConditionsSelectedFirst,
   type SmartCollection,
   type SmartCondition,
 } from "./smartCollections";
@@ -100,6 +103,8 @@ export interface TidyRule {
   recursive: boolean;
   maxDepth: number;
   matchMode: SmartMatchMode;
+  /** When true, only checked conditions (`enabled !== false`) participate in matching. */
+  selectConditions?: boolean;
   conditions: SmartCondition[];
   action: TidyAction;
   builtIn?: boolean;
@@ -113,6 +118,7 @@ export interface TidyRuleDraft {
   recursive: boolean;
   maxDepth: number;
   matchMode: SmartMatchMode;
+  selectConditions?: boolean;
   conditions: SmartCondition[];
   action: TidyAction;
 }
@@ -181,10 +187,19 @@ export interface SmartRulesImportPreview {
   valid: boolean;
   collectionsCount: number;
   tidyRulesCount: number;
+  collections: SmartCollection[];
+  tidyRules: TidyRule[];
   error: string | null;
 }
 
-export type SmartRulesTransferDialogTab = "export" | "import" | null;
+export type SmartRulesTransferScope = "smart" | "tidy" | "all";
+
+export type SmartRulesTransferDialogState = {
+  tab: "export" | "import";
+  scope: SmartRulesTransferScope;
+  /** When set, pre-selects only these item IDs in the export checklist; otherwise selects all in scope. */
+  initialSelectedIds?: string[];
+} | null;
 
 export type TidyDryRunDialogState = {
   folderPath: string;
@@ -479,6 +494,7 @@ function sanitizeTidyRule(raw: unknown): TidyRule | null {
         ? Math.max(1, Math.min(8, Math.round(obj.maxDepth)))
         : 1,
     matchMode: obj.matchMode === "any" ? "any" : "all",
+    selectConditions: typeof obj.selectConditions === "boolean" ? obj.selectConditions : undefined,
     conditions: conditions.map((c) => ({ ...c, id: c.id || nextConditionId() })),
     action,
     builtIn: typeof obj.builtIn === "boolean" ? obj.builtIn : undefined,
@@ -490,7 +506,7 @@ const _tidyRulesVersion = signal(0);
 const _dryRunDialog = signal<TidyDryRunDialogState>(null);
 const _ruleDialog = signal<TidyRuleDialogState>(null);
 const _auditLog = signal<TidyRunLogEntry[]>([]);
-const _transferDialog = signal<SmartRulesTransferDialogTab>(null);
+const _transferDialog = signal<SmartRulesTransferDialogState>(null);
 
 function persistAuditLog(list: TidyRunLogEntry[]) {
   void Storage.setItem(TIDY_AUDIT_STORAGE_KEY, JSON.stringify(list)).catch(() => {});
@@ -539,8 +555,18 @@ export const tidyRuleDialog = () => _ruleDialog();
 export const tidyAuditLog = () => _auditLog();
 export const smartRulesTransferDialog = () => _transferDialog();
 
-export function openSmartRulesTransferDialog(tab: "export" | "import" = "export") {
-  _transferDialog.set(tab);
+export function openSmartRulesTransferDialog(
+  tab: "export" | "import" = "export",
+  options?: {
+    scope?: SmartRulesTransferScope;
+    initialSelectedIds?: string[];
+  },
+) {
+  _transferDialog.set({
+    tab,
+    scope: options?.scope ?? "all",
+    initialSelectedIds: options?.initialSelectedIds,
+  });
 }
 
 export function closeSmartRulesTransferDialog() {
@@ -603,7 +629,11 @@ export function formatTidyActionSummary(action: TidyAction): string {
 export function validateTidyRuleDraft(draft: TidyRuleDraft): string | null {
   if (!draft.name.trim()) return t("tidyRules.errors.nameRequired");
   if (!draft.targetFolder.trim()) return t("tidyRules.errors.folderRequired");
-  for (const cond of draft.conditions) {
+  const active = activeSmartConditions(draft.conditions, draft.selectConditions);
+  if (draft.selectConditions && draft.conditions.length > 0 && active.length === 0) {
+    return t("smartCollections.errors.noSelectedConditions");
+  }
+  for (const cond of active) {
     if (cond.field === "name" && cond.op === "regex") {
       const pattern = cond.value.trim();
       if (!pattern) return t("smartCollections.errors.regexEmpty");
@@ -644,7 +674,11 @@ export function createTidyRule(draft: TidyRuleDraft): TidyRule {
     recursive: draft.recursive,
     maxDepth: Math.max(1, Math.min(8, Math.round(draft.maxDepth || 1))),
     matchMode: draft.matchMode,
-    conditions: draft.conditions.map((c) => ({ ...c })),
+    selectConditions: draft.selectConditions ? true : undefined,
+    conditions: (draft.selectConditions
+      ? sortConditionsSelectedFirst(draft.conditions)
+      : draft.conditions
+    ).map((c) => ({ ...c })),
     action: { ...draft.action },
   };
   const next = [..._tidyRules(), created];
@@ -674,7 +708,11 @@ export function updateTidyRule(id: string, draft: TidyRuleDraft): TidyRule | und
     recursive: draft.recursive,
     maxDepth: Math.max(1, Math.min(8, Math.round(draft.maxDepth || 1))),
     matchMode: draft.matchMode,
-    conditions: draft.conditions.map((c) => ({ ...c })),
+    selectConditions: draft.selectConditions ? true : undefined,
+    conditions: (draft.selectConditions
+      ? sortConditionsSelectedFirst(draft.conditions)
+      : draft.conditions
+    ).map((c) => ({ ...c })),
     action: { ...draft.action },
     builtIn: existing.builtIn,
   };
@@ -779,7 +817,9 @@ async function planRulesOnFolder(folderPath: string, rules: TidyRule[]): Promise
   const matchedRuleNames: string[] = [];
   let skippedTempCount = 0;
 
-  const needTags = rules.some((r) => r.conditions.some((c) => c.field === "tag"));
+  const needTags = rules.some((r) =>
+    activeSmartConditions(r.conditions, r.selectConditions).some((c) => c.field === "tag"),
+  );
   const taggedEntries = needTags
     ? allTaggedRecords().map((r) => ({ path: r.path, tags: r.tags }))
     : [];
@@ -791,7 +831,7 @@ async function planRulesOnFolder(folderPath: string, rules: TidyRule[]): Promise
       maxDepth: rule.recursive ? rule.maxDepth : 1,
       includeHidden: false,
       matchMode: rule.matchMode,
-      conditions: rule.conditions.map(toRustCondition),
+      conditions: activeSmartConditions(rule.conditions, rule.selectConditions).map(toRustCondition),
       maxResults: smartCollectionsMaxResults(),
       taggedEntries,
     });
@@ -1252,47 +1292,105 @@ export function clearTidyAuditLog(): void {
   persistAuditLog([]);
 }
 
-export function exportSmartRulesJson(): string {
+export function exportSmartRulesJson(options?: {
+  collectionIds?: readonly string[];
+  tidyRuleIds?: readonly string[];
+}): string {
+  const cols =
+    options?.collectionIds !== undefined
+      ? smartCollections().filter((c) => options.collectionIds!.includes(c.id))
+      : smartCollections();
+  const rules =
+    options?.tidyRuleIds !== undefined
+      ? _tidyRules().filter((r) => options.tidyRuleIds!.includes(r.id))
+      : _tidyRules();
   const bundle: SmartRulesBundle = {
     version: 1,
     exportedAt: new Date().toISOString(),
-    collections: smartCollections(),
-    tidyRules: _tidyRules(),
+    collections: cols,
+    tidyRules: rules,
   };
   return JSON.stringify(bundle, null, 2);
+}
+
+function extractImportArrays(parsed: unknown): {
+  collections: SmartCollection[];
+  tidyRules: TidyRule[];
+} {
+  if (!parsed || typeof parsed !== "object") {
+    return { collections: [], tidyRules: [] };
+  }
+  const obj = parsed as Record<string, unknown>;
+  const collections: SmartCollection[] = [];
+  const tidyRules: TidyRule[] = [];
+
+  if (Array.isArray(obj.collections)) {
+    for (const item of obj.collections) {
+      const clean = sanitizeSmartCollection(item);
+      if (clean) collections.push(clean);
+    }
+  }
+  if (Array.isArray(obj.tidyRules)) {
+    for (const item of obj.tidyRules) {
+      const clean = sanitizeTidyRule(item);
+      if (clean) tidyRules.push(clean);
+    }
+  }
+
+  // Also accept a single standalone SmartCollection or TidyRule object for convenience.
+  if (collections.length === 0 && tidyRules.length === 0) {
+    const asRule = sanitizeTidyRule(obj);
+    if (asRule) {
+      tidyRules.push(asRule);
+    } else {
+      const asCol = sanitizeSmartCollection(obj);
+      if (asCol) collections.push(asCol);
+    }
+  }
+  return { collections, tidyRules };
 }
 
 export function previewSmartRulesJson(raw: string): SmartRulesImportPreview {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { valid: false, collectionsCount: 0, tidyRulesCount: 0, error: null };
+    return {
+      valid: false,
+      collectionsCount: 0,
+      tidyRulesCount: 0,
+      collections: [],
+      tidyRules: [],
+      error: null,
+    };
   }
   try {
-    const parsed = JSON.parse(trimmed) as Partial<SmartRulesBundle>;
+    const parsed = JSON.parse(trimmed);
     if (!parsed || typeof parsed !== "object") {
       return {
         valid: false,
         collectionsCount: 0,
         tidyRulesCount: 0,
+        collections: [],
+        tidyRules: [],
         error: t("tidyRules.transfer.invalidJson"),
       };
     }
-    const cols = Array.isArray(parsed.collections) ? parsed.collections : [];
-    const rules = Array.isArray(parsed.tidyRules)
-      ? parsed.tidyRules.map(sanitizeTidyRule).filter((r): r is TidyRule => r !== null)
-      : [];
-    if (cols.length === 0 && rules.length === 0) {
+    const { collections, tidyRules } = extractImportArrays(parsed);
+    if (collections.length === 0 && tidyRules.length === 0) {
       return {
         valid: false,
         collectionsCount: 0,
         tidyRulesCount: 0,
+        collections: [],
+        tidyRules: [],
         error: t("tidyRules.transfer.emptyBundle"),
       };
     }
     return {
       valid: true,
-      collectionsCount: cols.length,
-      tidyRulesCount: rules.length,
+      collectionsCount: collections.length,
+      tidyRulesCount: tidyRules.length,
+      collections,
+      tidyRules,
       error: null,
     };
   } catch {
@@ -1300,6 +1398,8 @@ export function previewSmartRulesJson(raw: string): SmartRulesImportPreview {
       valid: false,
       collectionsCount: 0,
       tidyRulesCount: 0,
+      collections: [],
+      tidyRules: [],
       error: t("tidyRules.transfer.invalidJson"),
     };
   }
@@ -1308,21 +1408,24 @@ export function previewSmartRulesJson(raw: string): SmartRulesImportPreview {
 export function importSmartRulesJson(
   raw: string,
   mode: "merge" | "replace",
+  scope: SmartRulesTransferScope = "all",
 ): { collectionsImported: number; rulesImported: number } {
-  const parsed = JSON.parse(raw.trim()) as Partial<SmartRulesBundle>;
+  const parsed = JSON.parse(raw.trim());
   if (!parsed || typeof parsed !== "object") {
     throw new Error(t("tidyRules.transfer.invalidJson"));
   }
-  const rawCols = Array.isArray(parsed.collections) ? parsed.collections : [];
-  const rawRules = Array.isArray(parsed.tidyRules) ? parsed.tidyRules : [];
-  const collectionsImported =
-    rawCols.length > 0 || mode === "replace" ? importSmartCollectionsData(rawCols, mode) : 0;
+  const { collections: cleanCols, tidyRules: cleanRules } = extractImportArrays(parsed);
 
-  const cleanRules = rawRules
-    .map(sanitizeTidyRule)
-    .filter((r): r is TidyRule => r !== null);
+  const shouldReplaceCols = mode === "replace" && (scope === "smart" || scope === "all");
+  const shouldReplaceRules = mode === "replace" && (scope === "tidy" || scope === "all");
+
+  const collectionsImported =
+    cleanCols.length > 0 || shouldReplaceCols
+      ? importSmartCollectionsData(cleanCols, shouldReplaceCols ? "replace" : "merge")
+      : 0;
+
   let rulesImported = 0;
-  if (mode === "replace") {
+  if (shouldReplaceRules) {
     batch(() => {
       _tidyRules.set(cleanRules);
       _tidyRulesVersion.update((v) => v + 1);

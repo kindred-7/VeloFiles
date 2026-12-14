@@ -79,6 +79,8 @@ export interface SmartCondition {
   value: string;
   numberValue?: number;
   caseSensitive?: boolean;
+  /** Used when `selectConditions` is enabled on the collection/rule (default `true`). */
+  enabled?: boolean;
 }
 
 export type SmartPresetNameKey =
@@ -140,6 +142,8 @@ export interface SmartCollection {
   /** When undefined, inherits the global `showHidden()` preference. */
   includeHidden?: boolean;
   matchMode: SmartMatchMode;
+  /** When true, only checked conditions (`enabled !== false`) participate in matching. */
+  selectConditions?: boolean;
   conditions: SmartCondition[];
   builtIn?: boolean;
 }
@@ -153,6 +157,7 @@ export interface SmartCollectionDraft {
   maxDepth: number;
   includeHidden?: boolean;
   matchMode: SmartMatchMode;
+  selectConditions?: boolean;
   conditions: SmartCondition[];
   builtIn?: boolean;
 }
@@ -381,10 +386,11 @@ function sanitizeCondition(raw: unknown): SmartCondition | null {
       ? Math.max(0, obj.numberValue)
       : undefined;
   const caseSensitive = typeof obj.caseSensitive === "boolean" ? obj.caseSensitive : undefined;
-  return { id, field, op, value, numberValue, caseSensitive };
+  const enabled = typeof obj.enabled === "boolean" ? obj.enabled : undefined;
+  return { id, field, op, value, numberValue, caseSensitive, enabled };
 }
 
-function sanitizeCollection(raw: unknown): SmartCollection | null {
+export function sanitizeSmartCollection(raw: unknown): SmartCollection | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.id !== "string" || !obj.id.trim()) return null;
@@ -401,6 +407,8 @@ function sanitizeCollection(raw: unknown): SmartCollection | null {
       : 3;
   const includeHidden = typeof obj.includeHidden === "boolean" ? obj.includeHidden : undefined;
   const matchMode: SmartMatchMode = obj.matchMode === "any" ? "any" : "all";
+  const selectConditions =
+    typeof obj.selectConditions === "boolean" ? obj.selectConditions : undefined;
   const conditions = Array.isArray(obj.conditions)
     ? obj.conditions
         .map(sanitizeCondition)
@@ -421,6 +429,7 @@ function sanitizeCollection(raw: unknown): SmartCollection | null {
     maxDepth,
     includeHidden,
     matchMode,
+    selectConditions,
     conditions,
     builtIn,
   };
@@ -442,7 +451,7 @@ void Storage.getItem(SMART_STORAGE_KEY)
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return;
     const clean = parsed
-      .map(sanitizeCollection)
+      .map(sanitizeSmartCollection)
       .filter((c): c is SmartCollection => c !== null);
     batch(() => {
       _collections.set(clean);
@@ -468,9 +477,31 @@ export function smartCollectionDisplayName(col: SmartCollection): string {
   return col.presetNameKey ? t(col.presetNameKey) : col.name;
 }
 
+export function activeSmartConditions(
+  conditions: readonly SmartCondition[],
+  selectConditions?: boolean,
+): SmartCondition[] {
+  if (!selectConditions) return [...conditions];
+  return conditions.filter((c) => c.enabled !== false);
+}
+
+export function sortConditionsSelectedFirst(
+  conditions: readonly SmartCondition[],
+): SmartCondition[] {
+  const selected: SmartCondition[] = [];
+  const unselected: SmartCondition[] = [];
+  for (const cond of conditions) {
+    if (cond.enabled !== false) selected.push(cond);
+    else unselected.push(cond);
+  }
+  return [...selected, ...unselected];
+}
+
 export function smartCollectionUsesTags(col: SmartCollection | undefined): boolean {
   if (!col) return false;
-  return col.conditions.some((c) => c.field === "tag");
+  return activeSmartConditions(col.conditions, col.selectConditions).some(
+    (c) => c.field === "tag",
+  );
 }
 
 export function smartQueryMetaFor(id: string | null | undefined): SmartQueryMeta | undefined {
@@ -499,7 +530,11 @@ export function validateSmartCollectionDraft(draft: SmartCollectionDraft): strin
   if (cleanRoots.length === 0) {
     return t("smartCollections.errors.rootsRequired");
   }
-  for (const cond of draft.conditions) {
+  const active = activeSmartConditions(draft.conditions, draft.selectConditions);
+  if (draft.selectConditions && draft.conditions.length > 0 && active.length === 0) {
+    return t("smartCollections.errors.noSelectedConditions");
+  }
+  for (const cond of active) {
     if (cond.field === "name" && cond.op === "regex") {
       const pattern = cond.value.trim();
       if (!pattern) {
@@ -539,7 +574,11 @@ export function createSmartCollection(draft: SmartCollectionDraft): SmartCollect
     maxDepth: Math.max(1, Math.min(12, Math.round(draft.maxDepth || smartCollectionsMaxDepth()))),
     includeHidden: draft.includeHidden,
     matchMode: draft.matchMode,
-    conditions: draft.conditions.map((c) => ({ ...c })),
+    selectConditions: draft.selectConditions ? true : undefined,
+    conditions: (draft.selectConditions
+      ? sortConditionsSelectedFirst(draft.conditions)
+      : draft.conditions
+    ).map((c) => ({ ...c })),
   };
   const next = [..._collections(), created];
   batch(() => {
@@ -571,7 +610,11 @@ export function updateSmartCollection(
     maxDepth: Math.max(1, Math.min(12, Math.round(draft.maxDepth || smartCollectionsMaxDepth()))),
     includeHidden: draft.includeHidden,
     matchMode: draft.matchMode,
-    conditions: draft.conditions.map((c) => ({ ...c })),
+    selectConditions: draft.selectConditions ? true : undefined,
+    conditions: (draft.selectConditions
+      ? sortConditionsSelectedFirst(draft.conditions)
+      : draft.conditions
+    ).map((c) => ({ ...c })),
     builtIn: existing.builtIn,
   };
   const next = _collections().map((c) => (c.id === id ? updated : c));
@@ -595,6 +638,7 @@ export function duplicateSmartCollection(id: string): SmartCollection | undefine
     maxDepth: existing.maxDepth,
     includeHidden: existing.includeHidden,
     matchMode: existing.matchMode,
+    selectConditions: existing.selectConditions,
     conditions: existing.conditions.map((c) => ({ ...c, id: nextConditionId() })),
   });
 }
@@ -642,7 +686,7 @@ export function importSmartCollectionsData(
   mode: "merge" | "replace",
 ): number {
   const clean = rawItems
-    .map(sanitizeCollection)
+    .map(sanitizeSmartCollection)
     .filter((c): c is SmartCollection => c !== null);
   if (mode === "replace") {
     batch(() => {
@@ -716,7 +760,7 @@ export async function executeSmartCollectionQuery(
       maxDepth: col.maxDepth,
       includeHidden: col.includeHidden ?? globalShowHidden,
       matchMode: col.matchMode,
-      conditions: col.conditions.map(toRustCondition),
+      conditions: activeSmartConditions(col.conditions, col.selectConditions).map(toRustCondition),
       maxResults: smartCollectionsMaxResults(),
       taggedEntries,
     });
@@ -789,9 +833,10 @@ export function formatSmartCollectionSummary(col: SmartCollection): string {
       ? scopeNames.join(", ")
       : `${scopeNames.slice(0, 2).join(", ")} +${scopeNames.length - 2}`;
   const joiner = col.matchMode === "all" ? " · " : " / ";
+  const active = activeSmartConditions(col.conditions, col.selectConditions);
   const condText =
-    col.conditions.length > 0
-      ? col.conditions.slice(0, 2).map(formatSmartConditionSummary).join(joiner)
+    active.length > 0
+      ? active.slice(0, 2).map(formatSmartConditionSummary).join(joiner)
       : t("smartCollections.allItems");
   return scopeLabel ? `${scopeLabel} — ${condText}` : condText;
 }

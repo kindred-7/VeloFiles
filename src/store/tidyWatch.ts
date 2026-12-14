@@ -1,9 +1,9 @@
 // Hazel-style debounced background Auto-Tidy watcher coordinator with write-lock retry and loop guard.
 import { logWarn } from "../logger";
 import {
-  smartCollectionsEnabled,
   tidyAutoWatchDebounceSec,
   tidyAutoWatchEnabled,
+  tidyEnabled,
 } from "./prefs";
 import { normalizePathKey } from "./tabs";
 import {
@@ -31,14 +31,14 @@ export function stopTidyAutoWatch(): void {
 }
 
 async function runAutoWatchForFolder(folderPath: string, retryCount: number): Promise<void> {
-  if (!smartCollectionsEnabled() || !tidyAutoWatchEnabled()) return;
+  if (!tidyEnabled() || !tidyAutoWatchEnabled()) return;
   const key = normalizePathKey(folderPath);
   if (!key || inFlightFolders.has(key)) return;
 
   inFlightFolders.add(key);
   try {
     const plan = await planAutoWatchFolderTidy(folderPath);
-    if (!smartCollectionsEnabled() || !tidyAutoWatchEnabled()) return;
+    if (!tidyEnabled() || !tidyAutoWatchEnabled()) return;
     if (plan.items.length === 0) return;
 
     selfCooldownUntil.set(key, Date.now() + SELF_COOLDOWN_MS);
@@ -81,7 +81,7 @@ export function notifyTidyWatchedDirChanges(
   changedKeys: ReadonlySet<string>,
   overrideDebounceMs?: number,
 ): void {
-  if (!smartCollectionsEnabled() || !tidyAutoWatchEnabled()) {
+  if (!tidyEnabled() || !tidyAutoWatchEnabled()) {
     if (pendingTimers.size > 0) stopTidyAutoWatch();
     return;
   }

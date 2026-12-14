@@ -21,6 +21,7 @@ import {
   setSmartCollectionsEnabled,
   setSmartCollectionsForTest,
   setTidyAutoWatchEnabled,
+  setTidyEnabled,
   setTidyRulesForTest,
   smartCollections,
   tidyAuditLog,
@@ -221,14 +222,23 @@ test("background Auto-Watch respects opt-in gates, writes audit log, and support
       action: { kind: "move", destTemplate: "Auto3D", conflictPolicy: "keepBoth" },
     });
 
-    // Gate OFF: flush must do nothing
+    // Master Auto-Tidy OFF (even if Smart Collections & Auto-Watch are ON): flush must do nothing
     setSmartCollectionsEnabled(true);
+    setTidyEnabled(false);
+    setTidyAutoWatchEnabled(true);
+    await flushAutoWatchFolderNow(fixture);
+    expect((await FileSystem.statEntries([samplePath])).length).toBe(1);
+    expect(tidyAuditLog().length).toBe(0);
+
+    // Master Auto-Tidy ON, Auto-Watch OFF: flush must do nothing
+    setSmartCollectionsEnabled(false);
+    setTidyEnabled(true);
     setTidyAutoWatchEnabled(false);
     await flushAutoWatchFolderNow(fixture);
     expect((await FileSystem.statEntries([samplePath])).length).toBe(1);
     expect(tidyAuditLog().length).toBe(0);
 
-    // Gate ON: flush moves file automatically and logs an "auto" audit entry
+    // Master Auto-Tidy ON + Auto-Watch ON: flush moves file automatically and logs an "auto" audit entry
     setTidyAutoWatchEnabled(true);
     await flushAutoWatchFolderNow(fixture);
     expect((await FileSystem.statEntries([`${fixture}\\Auto3D\\new_model.stl`])).length).toBe(1);
@@ -243,6 +253,7 @@ test("background Auto-Watch respects opt-in gates, writes audit log, and support
     expect(restored.map((r) => r.name)).toEqual(["new_model.stl"]);
   } finally {
     setTidyAutoWatchEnabled(false);
+    setTidyEnabled(false);
     setSmartCollectionsEnabled(false);
     clearTidyAuditLog();
     FileSystem.deleteEntries([fixture]);
@@ -298,4 +309,18 @@ test("exportSmartRulesJson / previewSmartRulesJson / importSmartRulesJson round-
   expect(smartCollections().length).toBe(1);
   expect(tidyRules().length).toBe(1);
   expect(tidyRules()[0].autoWatch).toBe(true);
+
+  // Selective export includes only requested IDs, and scoped replace preserves the other type
+  const onlyColJson = exportSmartRulesJson({
+    collectionIds: [smartCollections()[0].id],
+    tidyRuleIds: [],
+  });
+  const onlyColPrev = previewSmartRulesJson(onlyColJson);
+  expect(onlyColPrev.valid).toBe(true);
+  expect(onlyColPrev.collectionsCount).toBe(1);
+  expect(onlyColPrev.tidyRulesCount).toBe(0);
+
+  importSmartRulesJson(onlyColJson, "replace", "smart");
+  expect(smartCollections().length).toBe(1);
+  expect(tidyRules().length).toBe(1);
 });

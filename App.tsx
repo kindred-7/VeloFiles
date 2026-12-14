@@ -321,9 +321,9 @@ function App(props: { windowId: string; onCloseWindow: () => void }) {
       <ExplorerDialogs />
       <BatchRenameDialog />
       <SmartCollectionDialog />
-      <SmartRulesTransferDialog />
       <TidyDryRunDialog />
       <TidyRuleDialog />
+      <SmartRulesTransferDialog />
       <TransferConflictDialog />
       <FileDragGhost />
       <PropertiesDialog />

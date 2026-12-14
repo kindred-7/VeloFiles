@@ -14,6 +14,7 @@ import { OsShell } from "os-shell";
 import { folderTitleFromPath } from "../format";
 import { t } from "../i18n";
 import {
+  addSmartQuickFolder,
   closeTidyRuleDialog,
   createDefaultCondition,
   createTidyRule,
@@ -21,8 +22,11 @@ import {
   getTidyRule,
   normalizePathKey,
   normalizeSmartCategory,
+  removeSmartQuickFolder,
   resolveTidyDestDir,
   resolveTidyRenameTarget,
+  smartQuickFolders,
+  sortConditionsSelectedFirst,
   TAG_COLORS,
   tidyAutoWatchEnabled,
   tidyRuleDialog,
@@ -172,6 +176,7 @@ export function TidyRuleDialog() {
   const recursive = signal(false);
   const maxDepth = signal(2);
   const matchMode = signal<SmartMatchMode>("all");
+  const selectConditions = signal(false);
   const conditions = signal<SmartCondition[]>([]);
   const actionKind = signal<TidyActionKind>("move");
   const destTemplate = signal("{category}");
@@ -187,6 +192,33 @@ export function TidyRuleDialog() {
   const quickFolders = () => {
     const allowed = new Set(["downloads", "desktop", "documents"]);
     return FileSystem.quickAccess().filter((item) => allowed.has(item.id));
+  };
+
+  const customQuickFolders = () => {
+    const builtinKeys = new Set(quickFolders().map((q) => normalizePathKey(q.path)));
+    return smartQuickFolders()
+      .filter((p) => !builtinKeys.has(normalizePathKey(p)))
+      .map((path) => ({ path, label: folderTitleFromPath(path) || path }));
+  };
+
+  const pickCustomQuickFolder = async () => {
+    if (pickingFolder()) return;
+    pickingFolder.set(true);
+    try {
+      const picked = await OsShell.pickFolder(
+        targetFolder().trim() || FileSystem.homeDir(),
+        t("smartCollections.editor.pickQuickFolderTitle"),
+      );
+      if (picked) {
+        addSmartQuickFolder(picked);
+        targetFolder.set(picked);
+        if (error()) error.set(null);
+      }
+    } catch (err) {
+      error.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      pickingFolder.set(false);
+    }
   };
 
   effect(() => {
@@ -208,11 +240,12 @@ export function TidyRuleDialog() {
       recursive.set(existing.recursive);
       maxDepth.set(existing.maxDepth);
       matchMode.set(existing.matchMode);
-      conditions.set(
+      selectConditions.set(Boolean(existing.selectConditions));
+      const loaded =
         existing.conditions.length > 0
           ? existing.conditions.map((c) => ({ ...c }))
-          : [createDefaultCondition("extension")],
-      );
+          : [createDefaultCondition("extension")];
+      conditions.set(existing.selectConditions ? sortConditionsSelectedFirst(loaded) : loaded);
       actionKind.set(existing.action.kind);
       if (existing.action.kind === "move") {
         destTemplate.set(existing.action.destTemplate);
@@ -237,6 +270,7 @@ export function TidyRuleDialog() {
       recursive.set(false);
       maxDepth.set(2);
       matchMode.set("all");
+      selectConditions.set(false);
       conditions.set([createDefaultCondition("extension")]);
       actionKind.set("move");
       destTemplate.set("{category}");
@@ -331,8 +365,33 @@ export function TidyRuleDialog() {
   };
 
   const addCondition = () => {
-    conditions.update((list) => [...list, createDefaultCondition("name")]);
+    const fresh: SmartCondition = { ...createDefaultCondition("name"), enabled: true };
+    conditions.update((list) =>
+      selectConditions() ? sortConditionsSelectedFirst([...list, fresh]) : [...list, fresh],
+    );
   };
+
+  const toggleSelectConditions = () => {
+    const next = !selectConditions();
+    selectConditions.set(next);
+    if (next) {
+      conditions.update(sortConditionsSelectedFirst);
+    }
+    if (error()) error.set(null);
+  };
+
+  const toggleConditionSelected = (id: string) => {
+    conditions.update((list) => {
+      const toggled = list.map((c) =>
+        c.id === id ? { ...c, enabled: c.enabled === false ? true : false } : c,
+      );
+      return sortConditionsSelectedFirst(toggled);
+    });
+    if (error()) error.set(null);
+  };
+
+  const selectedConditionCount = () =>
+    conditions().filter((c) => c.enabled !== false).length;
 
   const buildAction = (): TidyAction => {
     switch (actionKind()) {
@@ -368,6 +427,7 @@ export function TidyRuleDialog() {
       recursive: recursive(),
       maxDepth: maxDepth(),
       matchMode: matchMode(),
+      selectConditions: selectConditions(),
       conditions: conditions(),
       action: buildAction(),
     };
@@ -471,21 +531,70 @@ export function TidyRuleDialog() {
               onPress={() => void pickTargetFolder()}
             />
           </View>
-          <View class="flex-row flex-wrap items-center gap-1.5">
-            <Text class="text-[11px] text-muted-foreground">
-              {t("smartCollections.editor.quickAdd")}:
-            </Text>
-            <Each of={quickFolders()} key={(q) => q.id}>
-              {(q) => (
-                <BaseButton
-                  accessibilityLabel={q().label}
-                  onPress={() => targetFolder.set(q().path)}
-                  class={`h-6 flex-row items-center gap-1 rounded-full border border-border bg-card px-2 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
-                >
-                  <Text class="text-[11px] text-foreground">{q().label}</Text>
-                </BaseButton>
-              )}
-            </Each>
+          <View class="gap-1.5">
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <Text class="text-[11px] text-muted-foreground">
+                {t("smartCollections.editor.quickAdd")}:
+              </Text>
+              <Each of={quickFolders()} key={(q) => q.id}>
+                {(q) => (
+                  <BaseButton
+                    accessibilityLabel={q().label}
+                    onPress={() => targetFolder.set(q().path)}
+                    class={`h-6 flex-row items-center gap-1 rounded-full border border-border bg-card px-2 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                  >
+                    <Text class="text-[11px] text-foreground">{q().label}</Text>
+                  </BaseButton>
+                )}
+              </Each>
+            </View>
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <Text class="text-[11px] text-muted-foreground">
+                {t("smartCollections.editor.savedQuickAdd")}:
+              </Text>
+              <Each of={customQuickFolders()} key={(q) => q.path}>
+                {(q) => (
+                  <View class="h-6 flex-row items-center rounded-full border border-border bg-card pl-2 pr-1">
+                    <BaseButton
+                      tooltip={<TooltipBubble label={q().path} />}
+                      accessibilityLabel={q().label}
+                      onPress={() => targetFolder.set(q().path)}
+                      class={`h-full flex-row items-center gap-1 pr-1 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                    >
+                      <Text class="max-w-[120px] truncate text-[11px] text-foreground">
+                        {q().label}
+                      </Text>
+                    </BaseButton>
+                    <BaseButton
+                      tooltip={
+                        <TooltipBubble
+                          label={t("smartCollections.editor.removeQuickFolder", { name: q().label })}
+                        />
+                      }
+                      accessibilityLabel={t("smartCollections.editor.removeQuickFolder", {
+                        name: q().label,
+                      })}
+                      onPress={() => removeSmartQuickFolder(q().path)}
+                      class={`size-4 items-center justify-center rounded-full hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                    >
+                      <Icon name="x" size={9} tone="muted" />
+                    </BaseButton>
+                  </View>
+                )}
+              </Each>
+              <BaseButton
+                testID="tidy-quick-add-custom-btn"
+                disabled={pickingFolder()}
+                accessibilityLabel={t("smartCollections.editor.pickQuickFolderTitle")}
+                onPress={() => void pickCustomQuickFolder()}
+                class={`h-6 flex-row items-center gap-1 rounded-full border border-dashed border-border bg-transparent px-2 hover:border-primary/60 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+              >
+                <Icon name="folder-plus" size={10} tone="muted" />
+                <Text class="text-[11px] text-muted-foreground">
+                  {t("smartCollections.editor.addQuickFolder")}
+                </Text>
+              </BaseButton>
+            </View>
           </View>
           <View class="flex-row flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
             <View class="flex-row items-center gap-2">
@@ -562,7 +671,13 @@ export function TidyRuleDialog() {
                     matchMode() === "all" ? "bg-accent" : "hover:bg-muted"
                   } ${MOTION_CLASSES.hoverWash}`}
                 >
-                  <Text class="text-[11px] text-foreground">
+                  <Text
+                    class={`text-[11px] ${
+                      matchMode() === "all"
+                        ? "font-semibold text-foreground"
+                        : "text-muted-foreground"
+                    }`}
+                  >
                     {t("smartCollections.editor.matchAll")}
                   </Text>
                 </BaseButton>
@@ -574,11 +689,43 @@ export function TidyRuleDialog() {
                     matchMode() === "any" ? "bg-accent" : "hover:bg-muted"
                   } ${MOTION_CLASSES.hoverWash}`}
                 >
-                  <Text class="text-[11px] text-foreground">
+                  <Text
+                    class={`text-[11px] ${
+                      matchMode() === "any"
+                        ? "font-semibold text-foreground"
+                        : "text-muted-foreground"
+                    }`}
+                  >
                     {t("smartCollections.editor.matchAny")}
                   </Text>
                 </BaseButton>
               </View>
+              <BaseButton
+                testID="tidy-select-conditions-btn"
+                selected={selectConditions()}
+                accessibilityLabel={t("smartCollections.editor.selectConditionsA11y")}
+                onPress={toggleSelectConditions}
+                class={`h-7 flex-row items-center gap-1 rounded-(--radius) border px-2 focus-visible:outline-2 focus-visible:outline-ring ${
+                  selectConditions()
+                    ? "border-primary bg-accent"
+                    : "border-border bg-card hover:bg-muted"
+                } ${MOTION_CLASSES.hoverWash}`}
+              >
+                <If when={selectConditions()}>
+                  <Icon name="check" size={11} tone="primary" />
+                </If>
+                <Text
+                  class={`text-[11px] tabular-nums ${
+                    selectConditions()
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {selectConditions() && conditions().length > 0
+                    ? `${t("smartCollections.editor.selectConditions")} (${selectedConditionCount()}/${conditions().length})`
+                    : t("smartCollections.editor.selectConditions")}
+                </Text>
+              </BaseButton>
             </View>
             <Button
               label={t("smartCollections.editor.addCondition")}
@@ -594,8 +741,33 @@ export function TidyRuleDialog() {
               {(cond) => {
                 const opsForRow = () => OPS_BY_FIELD[cond().field];
                 const sizeParts = () => decomposeBytes(cond().numberValue ?? 100 * 1024 * 1024);
+                const isRowSelected = () => cond().enabled !== false;
                 return (
-                  <View class="flex-row items-center gap-1.5 rounded-(--radius) border border-border bg-card p-1.5">
+                  <View
+                    testID={`tidy-cond-row-${cond().id}`}
+                    class={`flex-row items-center gap-1.5 rounded-(--radius) border p-1.5 ${
+                      selectConditions() && !isRowSelected()
+                        ? "border-border/60 bg-background/40 opacity-65"
+                        : "border-border bg-card"
+                    }`}
+                  >
+                    <If when={selectConditions()}>
+                      <BaseButton
+                        testID={`tidy-cond-check-${cond().id}`}
+                        selected={isRowSelected()}
+                        accessibilityLabel={t("smartCollections.editor.toggleConditionA11y")}
+                        onPress={() => toggleConditionSelected(cond().id)}
+                        class={`size-4 shrink-0 items-center justify-center rounded-sm border focus-visible:outline-2 focus-visible:outline-ring ${
+                          isRowSelected()
+                            ? "border-primary bg-primary"
+                            : "border-input bg-background hover:border-primary/60"
+                        }`}
+                      >
+                        <If when={isRowSelected()}>
+                          <Icon name="check" size={11} tone="primary-foreground" />
+                        </If>
+                      </BaseButton>
+                    </If>
                     <Menu
                       trigger={
                         <BaseButton

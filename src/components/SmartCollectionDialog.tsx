@@ -12,6 +12,7 @@ import { OsShell } from "os-shell";
 import { folderTitleFromPath } from "../format";
 import { t } from "../i18n";
 import {
+  addSmartQuickFolder,
   closeSmartCollectionDialog,
   createDefaultCondition,
   createSmartCollection,
@@ -20,11 +21,15 @@ import {
   navigate,
   nextConditionId,
   normalizeSmartCategory,
+  removeSmartQuickFolder,
   SMART_COLLECTION_ICONS,
   smartCollectionDialog,
   smartCollectionDisplayName,
+  smartCollectionsDefaultRecursive,
   smartCollectionsMaxDepth,
+  smartQuickFolders,
   smartViewPath,
+  sortConditionsSelectedFirst,
   TAG_COLORS,
   updateSmartCollection,
   validateSmartCollectionDraft,
@@ -43,6 +48,7 @@ import {
   MenuItem,
   MOTION_CLASSES,
   Text,
+  TooltipBubble,
   TruncatedText,
 } from "../ui";
 
@@ -106,7 +112,7 @@ function decomposeBytes(bytes: number): { amount: string; unit: SizeUnit } {
   return { amount: String(Math.max(1, Math.round(safe / SIZE_UNIT_MULTIPLIER.KB))), unit: "KB" };
 }
 
-const DEPTH_CHOICES = [1, 2, 3, 4, 6, 8] as const;
+const DEPTH_CHOICES = [1, 2, 3, 4] as const;
 
 export function SmartCollectionDialog() {
   const name = signal("");
@@ -115,6 +121,7 @@ export function SmartCollectionDialog() {
   const recursive = signal(true);
   const maxDepth = signal(4);
   const matchMode = signal<SmartMatchMode>("all");
+  const selectConditions = signal(false);
   const conditions = signal<SmartCondition[]>([]);
   const error = signal<string | null>(null);
   const pickingFolder = signal(false);
@@ -123,6 +130,14 @@ export function SmartCollectionDialog() {
   const quickFolders = () => {
     const allowed = new Set(["downloads", "desktop", "documents", "pictures", "videos"]);
     return FileSystem.quickAccess().filter((item) => allowed.has(item.id));
+  };
+
+  const customQuickFolders = () => {
+    const norm = (p: string) => p.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+    const builtinKeys = new Set(quickFolders().map((q) => norm(q.path)));
+    return smartQuickFolders()
+      .filter((p) => !builtinKeys.has(norm(p)))
+      .map((path) => ({ path, label: folderTitleFromPath(path) || path }));
   };
 
   effect(() => {
@@ -141,13 +156,14 @@ export function SmartCollectionDialog() {
       icon.set(existing.icon);
       roots.set([...existing.roots]);
       recursive.set(existing.recursive);
-      maxDepth.set(existing.maxDepth);
+      maxDepth.set(Math.min(4, Math.max(1, existing.maxDepth)));
       matchMode.set(existing.matchMode);
-      conditions.set(
+      selectConditions.set(Boolean(existing.selectConditions));
+      const loaded =
         existing.conditions.length > 0
           ? existing.conditions.map((c) => ({ ...c }))
-          : [createDefaultCondition("name")],
-      );
+          : [createDefaultCondition("name")];
+      conditions.set(existing.selectConditions ? sortConditionsSelectedFirst(loaded) : loaded);
     } else {
       const init = dlg.initial;
       const defaultDownloads =
@@ -155,13 +171,16 @@ export function SmartCollectionDialog() {
       name.set(init?.name ?? "");
       icon.set(init?.icon ?? "sparkles");
       roots.set(init?.roots && init.roots.length > 0 ? [...init.roots] : [defaultDownloads]);
-      recursive.set(init?.recursive ?? true);
-      maxDepth.set(init?.maxDepth ?? smartCollectionsMaxDepth());
+      recursive.set(init?.recursive ?? smartCollectionsDefaultRecursive());
+      maxDepth.set(Math.min(4, Math.max(1, init?.maxDepth ?? smartCollectionsMaxDepth())));
       matchMode.set(init?.matchMode ?? "all");
-      conditions.set(
+      selectConditions.set(Boolean(init?.selectConditions));
+      const initialConds =
         init?.conditions && init.conditions.length > 0
           ? init.conditions.map((c) => ({ ...c, id: c.id || nextConditionId() }))
-          : [createDefaultCondition("name")],
+          : [createDefaultCondition("name")];
+      conditions.set(
+        init?.selectConditions ? sortConditionsSelectedFirst(initialConds) : initialConds,
       );
     }
     setTimeout(() => nameInput?.focus(), 0);
@@ -200,6 +219,26 @@ export function SmartCollectionDialog() {
     }
   };
 
+  const pickCustomQuickFolder = async () => {
+    if (pickingFolder()) return;
+    pickingFolder.set(true);
+    try {
+      const initialDir = roots()[roots().length - 1] ?? FileSystem.homeDir();
+      const picked = await OsShell.pickFolder(
+        initialDir,
+        t("smartCollections.editor.pickQuickFolderTitle"),
+      );
+      if (picked) {
+        addSmartQuickFolder(picked);
+        addRootPath(picked);
+      }
+    } catch (err) {
+      error.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      pickingFolder.set(false);
+    }
+  };
+
   const updateCondition = (id: string, patch: Partial<SmartCondition>) => {
     conditions.update((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)));
     if (error()) error.set(null);
@@ -222,8 +261,33 @@ export function SmartCollectionDialog() {
   };
 
   const addCondition = () => {
-    conditions.update((list) => [...list, createDefaultCondition("name")]);
+    const fresh: SmartCondition = { ...createDefaultCondition("name"), enabled: true };
+    conditions.update((list) =>
+      selectConditions() ? sortConditionsSelectedFirst([...list, fresh]) : [...list, fresh],
+    );
   };
+
+  const toggleSelectConditions = () => {
+    const next = !selectConditions();
+    selectConditions.set(next);
+    if (next) {
+      conditions.update(sortConditionsSelectedFirst);
+    }
+    if (error()) error.set(null);
+  };
+
+  const toggleConditionSelected = (id: string) => {
+    conditions.update((list) => {
+      const toggled = list.map((c) =>
+        c.id === id ? { ...c, enabled: c.enabled === false ? true : false } : c,
+      );
+      return sortConditionsSelectedFirst(toggled);
+    });
+    if (error()) error.set(null);
+  };
+
+  const selectedConditionCount = () =>
+    conditions().filter((c) => c.enabled !== false).length;
 
   const handleSave = () => {
     const dlg = smartCollectionDialog();
@@ -235,6 +299,7 @@ export function SmartCollectionDialog() {
       recursive: recursive(),
       maxDepth: maxDepth(),
       matchMode: matchMode(),
+      selectConditions: selectConditions(),
       conditions: conditions(),
     };
     const validationErr = validateSmartCollectionDraft(draft);
@@ -379,23 +444,73 @@ export function SmartCollectionDialog() {
             </View>
           </If>
 
-          {/* Quick-add well-known folder chips */}
-          <View class="flex-row flex-wrap items-center gap-1.5 pt-0.5">
-            <Text class="text-[11px] text-muted-foreground">
-              {t("smartCollections.editor.quickAdd")}:
-            </Text>
-            <Each of={quickFolders()} key={(q) => q.id}>
-              {(q) => (
-                <BaseButton
-                  accessibilityLabel={q().label}
-                  onPress={() => addRootPath(q().path)}
-                  class={`h-6 flex-row items-center gap-1 rounded-full border border-border bg-card px-2 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
-                >
-                  <Icon name="plus" size={10} tone="muted" />
-                  <Text class="text-[11px] text-foreground">{q().label}</Text>
-                </BaseButton>
-              )}
-            </Each>
+          {/* Quick-add built-in folders (row 1) & user-saved custom folders (row 2) */}
+          <View class="gap-1.5 pt-0.5">
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <Text class="text-[11px] text-muted-foreground">
+                {t("smartCollections.editor.quickAdd")}:
+              </Text>
+              <Each of={quickFolders()} key={(q) => q.id}>
+                {(q) => (
+                  <BaseButton
+                    accessibilityLabel={q().label}
+                    onPress={() => addRootPath(q().path)}
+                    class={`h-6 flex-row items-center gap-1 rounded-full border border-border bg-card px-2 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                  >
+                    <Icon name="plus" size={10} tone="muted" />
+                    <Text class="text-[11px] text-foreground">{q().label}</Text>
+                  </BaseButton>
+                )}
+              </Each>
+            </View>
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <Text class="text-[11px] text-muted-foreground">
+                {t("smartCollections.editor.savedQuickAdd")}:
+              </Text>
+              <Each of={customQuickFolders()} key={(q) => q.path}>
+                {(q) => (
+                  <View class="h-6 flex-row items-center rounded-full border border-border bg-card pl-2 pr-1">
+                    <BaseButton
+                      tooltip={<TooltipBubble label={q().path} />}
+                      accessibilityLabel={q().label}
+                      onPress={() => addRootPath(q().path)}
+                      class={`h-full flex-row items-center gap-1 pr-1 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                    >
+                      <Icon name="plus" size={10} tone="primary" />
+                      <Text class="max-w-[120px] truncate text-[11px] text-foreground">
+                        {q().label}
+                      </Text>
+                    </BaseButton>
+                    <BaseButton
+                      tooltip={
+                        <TooltipBubble
+                          label={t("smartCollections.editor.removeQuickFolder", { name: q().label })}
+                        />
+                      }
+                      accessibilityLabel={t("smartCollections.editor.removeQuickFolder", {
+                        name: q().label,
+                      })}
+                      onPress={() => removeSmartQuickFolder(q().path)}
+                      class={`size-4 items-center justify-center rounded-full hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                    >
+                      <Icon name="x" size={9} tone="muted" />
+                    </BaseButton>
+                  </View>
+                )}
+              </Each>
+              <BaseButton
+                testID="smart-quick-add-custom-btn"
+                disabled={pickingFolder()}
+                accessibilityLabel={t("smartCollections.editor.pickQuickFolderTitle")}
+                onPress={() => void pickCustomQuickFolder()}
+                class={`h-6 flex-row items-center gap-1 rounded-full border border-dashed border-border bg-transparent px-2 hover:border-primary/60 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+              >
+                <Icon name="folder-plus" size={10} tone="muted" />
+                <Text class="text-[11px] text-muted-foreground">
+                  {t("smartCollections.editor.addQuickFolder")}
+                </Text>
+              </BaseButton>
+            </View>
           </View>
 
           {/* Subfolder recursion & depth */}
@@ -496,6 +611,32 @@ export function SmartCollectionDialog() {
                   </Text>
                 </BaseButton>
               </View>
+              <BaseButton
+                testID="smart-select-conditions-btn"
+                selected={selectConditions()}
+                accessibilityLabel={t("smartCollections.editor.selectConditionsA11y")}
+                onPress={toggleSelectConditions}
+                class={`h-7 flex-row items-center gap-1 rounded-(--radius) border px-2 focus-visible:outline-2 focus-visible:outline-ring ${
+                  selectConditions()
+                    ? "border-primary bg-accent"
+                    : "border-border bg-card hover:bg-muted"
+                } ${MOTION_CLASSES.hoverWash}`}
+              >
+                <If when={selectConditions()}>
+                  <Icon name="check" size={11} tone="primary" />
+                </If>
+                <Text
+                  class={`text-[11px] tabular-nums ${
+                    selectConditions()
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {selectConditions() && conditions().length > 0
+                    ? `${t("smartCollections.editor.selectConditions")} (${selectedConditionCount()}/${conditions().length})`
+                    : t("smartCollections.editor.selectConditions")}
+                </Text>
+              </BaseButton>
             </View>
 
             <Button
@@ -521,9 +662,34 @@ export function SmartCollectionDialog() {
                 {(cond) => {
                   const opsForRow = () => OPS_BY_FIELD[cond().field];
                   const sizeParts = () => decomposeBytes(cond().numberValue ?? 100 * 1024 * 1024);
+                  const isRowSelected = () => cond().enabled !== false;
 
                   return (
-                    <View class="flex-row items-center gap-1.5 rounded-(--radius) border border-border bg-card p-1.5">
+                    <View
+                      testID={`smart-cond-row-${cond().id}`}
+                      class={`flex-row items-center gap-1.5 rounded-(--radius) border p-1.5 ${
+                        selectConditions() && !isRowSelected()
+                          ? "border-border/60 bg-background/40 opacity-65"
+                          : "border-border bg-card"
+                      }`}
+                    >
+                      <If when={selectConditions()}>
+                        <BaseButton
+                          testID={`smart-cond-check-${cond().id}`}
+                          selected={isRowSelected()}
+                          accessibilityLabel={t("smartCollections.editor.toggleConditionA11y")}
+                          onPress={() => toggleConditionSelected(cond().id)}
+                          class={`size-4 shrink-0 items-center justify-center rounded-sm border focus-visible:outline-2 focus-visible:outline-ring ${
+                            isRowSelected()
+                              ? "border-primary bg-primary"
+                              : "border-input bg-background hover:border-primary/60"
+                          }`}
+                        >
+                          <If when={isRowSelected()}>
+                            <Icon name="check" size={11} tone="primary-foreground" />
+                          </If>
+                        </BaseButton>
+                      </If>
                       {/* Field Picker */}
                       <Menu
                         trigger={

@@ -1,6 +1,6 @@
 import { batch } from "nsh";
 import { FileSystem } from "explorer-fs";
-import { smartCollectionsEnabled, tidyAutoWatchEnabled } from "./prefs";
+import { tidyAutoWatchEnabled, tidyEnabled } from "./prefs";
 import { getAllTabsStores, isNonDirectoryPath } from "./tabs";
 import { autoWatchTargetFolders, tidyRulesVersion } from "./tidyRules";
 import { notifyTidyWatchedDirChanges, stopTidyAutoWatch } from "./tidyWatch";
@@ -27,7 +27,7 @@ export function stopDirWatchers() {
 
 /** Syncs OS directory watchers (`ReadDirectoryChangesW`) with active panes and opt-in Auto-Tidy folders. */
 export function syncDirWatchers(paused = false) {
-  const autoWatchActive = smartCollectionsEnabled() && tidyAutoWatchEnabled();
+  const autoWatchActive = tidyEnabled() && tidyAutoWatchEnabled();
   void tidyRulesVersion();
   const tidyFolders = autoWatchActive ? autoWatchTargetFolders() : [];
   if (!autoWatchActive) {
