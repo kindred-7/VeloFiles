@@ -19,6 +19,7 @@ import {
   currentWindowId,
   focusExplorerWindow,
   openExplorerWindow,
+  openWindows,
   removeExplorerWindow,
 } from "./windows";
 
@@ -28,6 +29,7 @@ export { createTabsStore, type CreateTabsStoreOptions, type TabsStore } from "./
 const _tabsStores = new Map<string, TabsStore>();
 const _tabsStoresVersion = signal(0);
 const _tabsStoreCtx = context<TabsStore | null>(null);
+const _pendingStoreCallbacks = new Map<string, Array<(store: TabsStore) => void>>();
 
 export const TabsStoreProvider = _tabsStoreCtx.Provider;
 
@@ -36,16 +38,47 @@ let fallbackStore: TabsStore | null = null;
 export function registerTabsStore(windowId: string, store: TabsStore) {
   _tabsStores.set(windowId, store);
   _tabsStoresVersion.update((n) => n + 1);
+  const queued = _pendingStoreCallbacks.get(windowId);
+  if (queued) {
+    _pendingStoreCallbacks.delete(windowId);
+    for (const fn of queued) {
+      fn(store);
+    }
+  }
 }
 
 export function unregisterTabsStore(windowId: string, store?: TabsStore) {
   const existing = _tabsStores.get(windowId);
   if (store && existing && existing !== store) return;
+  _pendingStoreCallbacks.delete(windowId);
   if (existing) {
     _tabsStores.delete(windowId);
     existing.dispose();
     _tabsStoresVersion.update((n) => n + 1);
   }
+}
+
+function runOnActiveTabsStore(fn: (store: TabsStore) => void) {
+  const fromCtx = _tabsStoreCtx();
+  if (fromCtx) {
+    fn(fromCtx);
+    return;
+  }
+  const winId = currentWindowId();
+  const existing = _tabsStores.get(winId);
+  if (existing) {
+    fn(existing);
+    return;
+  }
+  // When a window was just opened from silent tray mode and hasn't mounted its TabsStore yet,
+  // defer the action until `registerTabsStore` runs so it targets the real window instead of fallback.
+  if (openWindows().some((w) => w.id === winId)) {
+    const queue = _pendingStoreCallbacks.get(winId) ?? [];
+    queue.push(fn);
+    _pendingStoreCallbacks.set(winId, queue);
+    return;
+  }
+  fn(currentTabsStore());
 }
 
 export function getTabsStore(windowId: string): TabsStore | undefined {
@@ -233,9 +266,9 @@ export const navigate = (
   nextPath: string,
   targetPane?: PaneId,
   options?: { keepZone?: boolean },
-) => currentTabsStore().navigate(nextPath, targetPane, options);
+) => runOnActiveTabsStore((store) => store.navigate(nextPath, targetPane, options));
 export const navigateAndSelect = (parentDir: string, targetPath: string) =>
-  currentTabsStore().navigateAndSelect(parentDir, targetPath);
+  runOnActiveTabsStore((store) => store.navigateAndSelect(parentDir, targetPath));
 
 /** Selects `targetPaths` in the tab displaying `folderPath` inside `windowId` (used for SHOpenFolderAndSelectItems). */
 export function selectItemsInWindowFolder(
@@ -243,8 +276,17 @@ export function selectItemsInWindowFolder(
   folderPath: string,
   targetPaths: string[],
 ): boolean {
-  const store = _tabsStores.get(windowId) ?? currentTabsStore();
-  return store.selectItemsInFolder(folderPath, targetPaths);
+  const store = _tabsStores.get(windowId);
+  if (store) {
+    return store.selectItemsInFolder(folderPath, targetPaths);
+  }
+  if (openWindows().some((w) => w.id === windowId)) {
+    const queue = _pendingStoreCallbacks.get(windowId) ?? [];
+    queue.push((s) => s.selectItemsInFolder(folderPath, targetPaths));
+    _pendingStoreCallbacks.set(windowId, queue);
+    return true;
+  }
+  return currentTabsStore().selectItemsInFolder(folderPath, targetPaths);
 }
 export const goBack = (targetPane?: PaneId) => currentTabsStore().goBack(targetPane);
 export const goForward = (targetPane?: PaneId) => currentTabsStore().goForward(targetPane);
@@ -258,10 +300,10 @@ export function refresh() {
   });
 }
 
-export const openTrash = () => currentTabsStore().openTrash();
+export const openTrash = () => runOnActiveTabsStore((store) => store.openTrash());
 export const openNewTab = (path?: string, selectPath?: string) =>
-  currentTabsStore().openNewTab(path, selectPath);
-export const openSettings = () => currentTabsStore().openSettings();
+  runOnActiveTabsStore((store) => store.openNewTab(path, selectPath));
+export const openSettings = () => runOnActiveTabsStore((store) => store.openSettings());
 export const closeSettings = () => currentTabsStore().closeSettings();
 export const openDiskTree = (targetPath?: string) => currentTabsStore().openDiskTree(targetPath);
 export const closeDiskTree = () => currentTabsStore().closeDiskTree();

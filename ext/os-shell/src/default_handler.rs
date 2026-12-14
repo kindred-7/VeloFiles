@@ -15,25 +15,110 @@ pub struct ShellIntegrationStatus {
     pub win_e_handler: bool,
 }
 
+/// Canonical `HKCU\...\Run` value name written by VeloFiles on Windows.
+pub(crate) const AUTOSTART_VALUE_NAME: &str = "VeloFiles";
+/// Legacy `HKCU\...\Run` value name previously written using the bundle identifier.
+pub(crate) const LEGACY_AUTOSTART_VALUE_NAME: &str = "io.github.shixiaozhong.velofiles";
+/// Command-line flag passed when Windows launches VeloFiles automatically at user sign-in.
+pub(crate) const AUTOSTART_FLAG: &str = "--autostart";
+
+/// Formats the Windows `Run` registry command line for login auto-start.
+pub(crate) fn format_autostart_command(exe_path: &str) -> String {
+    format!("\"{exe_path}\" {AUTOSTART_FLAG}")
+}
+
+/// Extracts the leading executable path token from a Windows command line (quoted or unquoted).
+fn extract_command_executable(cmd: &str) -> &str {
+    let trimmed = cmd.trim();
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        if let Some(end) = rest.find('"') {
+            return &rest[..end];
+        }
+        return rest;
+    }
+    trimmed.split_whitespace().next().unwrap_or("")
+}
+
+/// Returns true when a Windows command line targets `exe_path` (case-insensitive).
+pub(crate) fn command_targets_exe(cmd: &str, exe_path: &str) -> bool {
+    if exe_path.is_empty() {
+        return false;
+    }
+    let cmd_exe = extract_command_executable(cmd);
+    if cmd_exe.is_empty() {
+        return false;
+    }
+    cmd_exe.eq_ignore_ascii_case(exe_path)
+}
+
+/// Returns true when `cmd` already passes `--autostart` (or `/autostart` / `-autostart`).
+pub(crate) fn command_has_autostart_flag(cmd: &str) -> bool {
+    let trimmed = cmd.trim();
+    let after_exe = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.find('"').map(|i| &rest[i + 1..]).unwrap_or("")
+    } else {
+        trimmed
+            .find(char::is_whitespace)
+            .map(|i| &trimmed[i..])
+            .unwrap_or("")
+    };
+    after_exe.split_whitespace().any(|tok| {
+        let cleaned = tok.trim_matches('"');
+        cleaned.eq_ignore_ascii_case(AUTOSTART_FLAG)
+            || cleaned.eq_ignore_ascii_case("/autostart")
+            || cleaned.eq_ignore_ascii_case("-autostart")
+    })
+}
+
+/// Returns true when a `HKCU\...\Run` entry belongs to VeloFiles (either matching the current
+/// executable path or using one of VeloFiles' own value names pointing at `velofiles.exe`).
+pub(crate) fn is_velofiles_run_entry(value_name: &str, cmd: &str, exe_path: &str) -> bool {
+    if command_targets_exe(cmd, exe_path) {
+        return true;
+    }
+    if value_name.eq_ignore_ascii_case(AUTOSTART_VALUE_NAME)
+        || value_name.eq_ignore_ascii_case(LEGACY_AUTOSTART_VALUE_NAME)
+    {
+        let cmd_exe = extract_command_executable(cmd);
+        let lower = cmd_exe.to_ascii_lowercase();
+        return lower.ends_with("velofiles.exe") || lower.ends_with("velofiles");
+    }
+    false
+}
+
+/// Decodes a Windows `StartupApproved\Run` `REG_BINARY` payload: an odd first byte (`0x03`, `0x05`,
+/// etc.) indicates the user disabled the item in Task Manager or Windows Settings → Startup.
+pub(crate) fn is_startup_approved_disabled(bytes: &[u8]) -> bool {
+    bytes.first().map(|b| (b & 1) == 1).unwrap_or(false)
+}
+
 #[cfg(windows)]
 mod imp {
-    use super::ShellIntegrationStatus;
+    use super::{
+        AUTOSTART_VALUE_NAME, ShellIntegrationStatus, command_has_autostart_flag,
+        command_targets_exe, format_autostart_command, is_startup_approved_disabled,
+        is_velofiles_run_entry,
+    };
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
     use windows::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, REG_SZ, REG_VALUE_TYPE, RegCloseKey,
-        RegCreateKeyW, RegDeleteKeyW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+        HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_READ, KEY_SET_VALUE, REG_BINARY,
+        REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyW, RegDeleteKeyW,
+        RegDeleteValueW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     };
     use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
-    use windows::core::PCWSTR;
+    use windows::core::{PCWSTR, PWSTR};
 
     const FOLDER_CMD_KEY: &str = r"Software\Classes\Folder\shell\open\command";
     const FOLDER_EXPLORE_CMD_KEY: &str = r"Software\Classes\Folder\shell\explore\command";
     const DIRECTORY_CMD_KEY: &str = r"Software\Classes\Directory\shell\open\command";
     const WIN_E_CMD_KEY: &str =
         r"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+    const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const STARTUP_APPROVED_RUN_KEY: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     fn to_wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
@@ -233,6 +318,285 @@ mod imp {
         }
     }
 
+    fn enum_run_values() -> Vec<(String, String)> {
+        let wide_key = to_wide(RUN_KEY);
+        let mut hkey = HKEY::default();
+        let rc = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(wide_key.as_ptr()),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+        };
+        if rc != ERROR_SUCCESS {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut index = 0u32;
+        loop {
+            let mut name_buf = vec![0u16; 256];
+            let mut name_len = name_buf.len() as u32;
+            let mut value_type = 0u32;
+            let mut data_buf = vec![0u8; 2048];
+            let mut data_len = data_buf.len() as u32;
+
+            let rc_enum = unsafe {
+                RegEnumValueW(
+                    hkey,
+                    index,
+                    PWSTR(name_buf.as_mut_ptr()),
+                    &mut name_len,
+                    None,
+                    Some(&mut value_type),
+                    Some(data_buf.as_mut_ptr()),
+                    Some(&mut data_len),
+                )
+            };
+            if rc_enum == ERROR_NO_MORE_ITEMS {
+                break;
+            }
+            if rc_enum == ERROR_MORE_DATA {
+                // Retry once with expanded buffers for unusually long command lines.
+                let mut big_name = vec![0u16; (name_len as usize).saturating_add(2).max(512)];
+                let mut big_name_len = big_name.len() as u32;
+                let mut big_data = vec![0u8; (data_len as usize).saturating_add(4).max(4096)];
+                let mut big_data_len = big_data.len() as u32;
+                let rc_retry = unsafe {
+                    RegEnumValueW(
+                        hkey,
+                        index,
+                        PWSTR(big_name.as_mut_ptr()),
+                        &mut big_name_len,
+                        None,
+                        Some(&mut value_type),
+                        Some(big_data.as_mut_ptr()),
+                        Some(&mut big_data_len),
+                    )
+                };
+                index += 1;
+                if rc_retry != ERROR_SUCCESS {
+                    continue;
+                }
+                name_buf = big_name;
+                name_len = big_name_len;
+                data_buf = big_data;
+                data_len = big_data_len;
+            } else {
+                index += 1;
+                if rc_enum != ERROR_SUCCESS {
+                    continue;
+                }
+            }
+
+            let vtype = REG_VALUE_TYPE(value_type);
+            if vtype != REG_SZ && vtype != REG_EXPAND_SZ {
+                continue;
+            }
+            let name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            let u16_count = (data_len as usize) / 2;
+            let mut wide_val = Vec::with_capacity(u16_count);
+            for chunk in data_buf[..u16_count * 2].chunks_exact(2) {
+                wide_val.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+            }
+            while wide_val.last() == Some(&0) {
+                wide_val.pop();
+            }
+            out.push((name, String::from_utf16_lossy(&wide_val)));
+        }
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        out
+    }
+
+    fn is_run_value_disabled_by_windows(value_name: &str) -> bool {
+        let wide_key = to_wide(STARTUP_APPROVED_RUN_KEY);
+        let mut hkey = HKEY::default();
+        let rc = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(wide_key.as_ptr()),
+                0,
+                KEY_QUERY_VALUE,
+                &mut hkey,
+            )
+        };
+        if rc != ERROR_SUCCESS {
+            return false;
+        }
+        let wide_name = to_wide(value_name);
+        let mut reg_type = REG_VALUE_TYPE(0);
+        let mut byte_len = 0u32;
+        let rc_len = unsafe {
+            RegQueryValueExW(
+                hkey,
+                PCWSTR(wide_name.as_ptr()),
+                None,
+                Some(&mut reg_type),
+                None,
+                Some(&mut byte_len),
+            )
+        };
+        if rc_len != ERROR_SUCCESS || byte_len == 0 || reg_type != REG_BINARY {
+            unsafe {
+                let _ = RegCloseKey(hkey);
+            }
+            return false;
+        }
+        let mut buf = vec![0u8; byte_len as usize];
+        let rc_val = unsafe {
+            RegQueryValueExW(
+                hkey,
+                PCWSTR(wide_name.as_ptr()),
+                None,
+                Some(&mut reg_type),
+                Some(buf.as_mut_ptr()),
+                Some(&mut byte_len),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        if rc_val != ERROR_SUCCESS {
+            return false;
+        }
+        is_startup_approved_disabled(&buf[..byte_len as usize])
+    }
+
+    fn write_named_reg_sz(subkey: &str, value_name: &str, value: &str) -> Result<(), String> {
+        let wide_key = to_wide(subkey);
+        let mut hkey = HKEY::default();
+        let rc = unsafe { RegCreateKeyW(HKEY_CURRENT_USER, PCWSTR(wide_key.as_ptr()), &mut hkey) };
+        if rc != ERROR_SUCCESS {
+            return Err(format!("Failed to create registry key {subkey}: {rc:?}"));
+        }
+        let wide_name = to_wide(value_name);
+        let wide_val = to_wide(value);
+        let val_bytes = unsafe {
+            std::slice::from_raw_parts(wide_val.as_ptr() as *const u8, wide_val.len() * 2)
+        };
+        let rc_set = unsafe {
+            RegSetValueExW(
+                hkey,
+                PCWSTR(wide_name.as_ptr()),
+                0,
+                REG_SZ,
+                Some(val_bytes),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        if rc_set != ERROR_SUCCESS {
+            return Err(format!(
+                "Failed to write registry value {subkey}\\{value_name}: {rc_set:?}"
+            ));
+        }
+        Ok(())
+    }
+
+    fn delete_named_reg_value(subkey: &str, value_name: &str) {
+        let wide_key = to_wide(subkey);
+        let mut hkey = HKEY::default();
+        let rc = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(wide_key.as_ptr()),
+                0,
+                KEY_SET_VALUE,
+                &mut hkey,
+            )
+        };
+        if rc != ERROR_SUCCESS {
+            return;
+        }
+        let wide_name = to_wide(value_name);
+        unsafe {
+            let _ = RegDeleteValueW(hkey, PCWSTR(wide_name.as_ptr()));
+            let _ = RegCloseKey(hkey);
+        }
+    }
+
+    /// Inspects Windows `HKCU\...\Run` for VeloFiles, migrating any enabled legacy entry to include
+    /// `--autostart` under the canonical `VeloFiles` value name without overriding a Task Manager
+    /// disable state. Returns `"enabled"`, `"disabled_by_os"`, or `"absent"`.
+    pub fn sync_windows_launch_at_login() -> String {
+        let (available, exe_path) = current_exe_info();
+        if !available {
+            return "absent".to_owned();
+        }
+        let matches: Vec<(String, String)> = enum_run_values()
+            .into_iter()
+            .filter(|(name, cmd)| is_velofiles_run_entry(name, cmd, &exe_path))
+            .collect();
+        if matches.is_empty() {
+            return "absent".to_owned();
+        }
+        let enabled_matches: Vec<&(String, String)> = matches
+            .iter()
+            .filter(|(name, _)| !is_run_value_disabled_by_windows(name))
+            .collect();
+        if enabled_matches.is_empty() {
+            return "disabled_by_os".to_owned();
+        }
+
+        let already_canonical = matches.len() == 1
+            && matches[0].0 == AUTOSTART_VALUE_NAME
+            && command_targets_exe(&matches[0].1, &exe_path)
+            && command_has_autostart_flag(&matches[0].1);
+
+        if !already_canonical {
+            let desired = format_autostart_command(&exe_path);
+            if write_named_reg_sz(RUN_KEY, AUTOSTART_VALUE_NAME, &desired).is_ok() {
+                for (name, _) in &matches {
+                    if name != AUTOSTART_VALUE_NAME {
+                        delete_named_reg_value(RUN_KEY, name);
+                        delete_named_reg_value(STARTUP_APPROVED_RUN_KEY, name);
+                    }
+                }
+            }
+        }
+        "enabled".to_owned()
+    }
+
+    /// Enables or disables VeloFiles' Windows login auto-start entry (`HKCU\...\Run\VeloFiles`),
+    /// always passing `--autostart` and removing any duplicate legacy entries.
+    pub fn set_windows_launch_at_login(enabled: bool) -> Result<bool, String> {
+        let (available, exe_path) = current_exe_info();
+        if !available {
+            return Err("UNAVAILABLE: packaged release build required".to_owned());
+        }
+        let matches: Vec<(String, String)> = enum_run_values()
+            .into_iter()
+            .filter(|(name, cmd)| is_velofiles_run_entry(name, cmd, &exe_path))
+            .collect();
+
+        if enabled {
+            let desired = format_autostart_command(&exe_path);
+            write_named_reg_sz(RUN_KEY, AUTOSTART_VALUE_NAME, &desired)?;
+            // Clear any prior Windows Task Manager disabled flag for our entry since the user
+            // explicitly turned launch-at-login on inside VeloFiles Settings.
+            delete_named_reg_value(STARTUP_APPROVED_RUN_KEY, AUTOSTART_VALUE_NAME);
+            for (name, _) in &matches {
+                if name != AUTOSTART_VALUE_NAME {
+                    delete_named_reg_value(RUN_KEY, name);
+                    delete_named_reg_value(STARTUP_APPROVED_RUN_KEY, name);
+                }
+            }
+            Ok(true)
+        } else {
+            for (name, _) in &matches {
+                delete_named_reg_value(RUN_KEY, name);
+                delete_named_reg_value(STARTUP_APPROVED_RUN_KEY, name);
+            }
+            delete_named_reg_value(RUN_KEY, AUTOSTART_VALUE_NAME);
+            delete_named_reg_value(STARTUP_APPROVED_RUN_KEY, AUTOSTART_VALUE_NAME);
+            Ok(false)
+        }
+    }
+
     pub fn set_win_e_handler(enabled: bool) -> Result<bool, String> {
         let (available, exe_path) = current_exe_info();
         if enabled {
@@ -284,6 +648,17 @@ mod imp {
     pub fn set_win_e_handler(_enabled: bool) -> Result<bool, String> {
         Err("UNAVAILABLE: Windows only".to_owned())
     }
+
+    pub fn sync_windows_launch_at_login() -> String {
+        "absent".to_owned()
+    }
+
+    pub fn set_windows_launch_at_login(_enabled: bool) -> Result<bool, String> {
+        Err("UNAVAILABLE: Windows only".to_owned())
+    }
 }
 
-pub use imp::{launch_args, set_default_folder_handler, set_win_e_handler, status};
+pub use imp::{
+    launch_args, set_default_folder_handler, set_win_e_handler, set_windows_launch_at_login,
+    status, sync_windows_launch_at_login,
+};

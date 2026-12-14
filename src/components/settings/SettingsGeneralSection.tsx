@@ -5,6 +5,7 @@ import { isAvailable as desktopAvailable } from "nsh/desktop";
 import { OsShell } from "os-shell";
 import { t } from "../../i18n";
 import {
+  autostartOpenWindow,
   defaultOpenLocation,
   flushTabSession,
   launchAtLogin,
@@ -12,6 +13,7 @@ import {
   minimizeToTray,
   refreshLaunchAtLogin,
   restoreTabsOnStartup,
+  setAutostartOpenWindow,
   setDefaultOpenLocation,
   setLaunchAtLogin,
   setMinimizeToTray,
@@ -215,6 +217,24 @@ export function SettingsGeneralSection(props: { showCard: ShowCardFn }) {
                 </If>
               }
             />
+
+            <If when={launchAtLogin() === true}>
+              <SettingGroupRow
+                icon="app-window"
+                title={t("settings.launcher.autostartOpenWindowTitle")}
+                description={t("settings.launcher.autostartOpenWindowDesc")}
+                right={
+                  <Switch
+                    testID="autostart-open-window-switch"
+                    checked={autostartOpenWindow()}
+                    onChange={(e) => setAutostartOpenWindow(e.checked)}
+                    accessibilityLabel={t("settings.launcher.autostartOpenWindowA11y")}
+                    trackClass="w-10 rounded-full bg-muted p-0.5 checked:bg-primary"
+                    thumbClass="size-4 rounded-full bg-card shadow-xs transition-transform checked:translate-x-5"
+                  />
+                }
+              />
+            </If>
           </If>
 
           <SettingGroupRow

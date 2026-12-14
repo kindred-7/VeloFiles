@@ -1,5 +1,5 @@
 // Persistent user preferences & UI layout toggles backed by NSH Storage.
-import { batch, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, platform, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { Application, isAvailable as desktopAvailable } from "nsh/desktop";
 import { FileSystem } from "explorer-fs";
 import { OsShell } from "os-shell";
@@ -200,6 +200,7 @@ interface SavedPrefs {
   globalHotkeyCombo?: GlobalHotkeyCombo;
   floatingLauncher?: boolean;
   minimizeToTray?: boolean;
+  autostartOpenWindow?: boolean;
   singleWindowMode?: boolean;
   defaultOpenLocation?: DefaultOpenLocation;
   restoreTabsOnStartup?: boolean;
@@ -359,6 +360,7 @@ const _globalHotkeyEnabled = signal(false);
 const _globalHotkeyCombo = signal<GlobalHotkeyCombo>("alt+space");
 const _floatingLauncher = signal(true);
 const _minimizeToTray = signal(false);
+const _autostartOpenWindow = signal(false);
 const _singleWindowMode = signal(false);
 const _defaultOpenLocation = signal<DefaultOpenLocation>("home");
 const _restoreTabsOnStartup = signal(true);
@@ -592,6 +594,7 @@ function persistPrefs() {
     globalHotkeyCombo: _globalHotkeyCombo(),
     floatingLauncher: _floatingLauncher(),
     minimizeToTray: _minimizeToTray(),
+    autostartOpenWindow: _autostartOpenWindow(),
     singleWindowMode: _singleWindowMode(),
     defaultOpenLocation: _defaultOpenLocation(),
     restoreTabsOnStartup: _restoreTabsOnStartup(),
@@ -754,6 +757,9 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
       }
       if (typeof saved.minimizeToTray === "boolean") {
         _minimizeToTray.set(saved.minimizeToTray);
+      }
+      if (typeof saved.autostartOpenWindow === "boolean") {
+        _autostartOpenWindow.set(saved.autostartOpenWindow);
       }
       if (typeof saved.singleWindowMode === "boolean") {
         _singleWindowMode.set(saved.singleWindowMode);
@@ -1063,11 +1069,46 @@ export const globalHotkeyEnabled = () => _globalHotkeyEnabled();
 export const globalHotkeyCombo = () => _globalHotkeyCombo();
 export const floatingLauncher = () => _floatingLauncher();
 export const minimizeToTray = () => _minimizeToTray();
+export const autostartOpenWindow = () => _autostartOpenWindow();
 export const singleWindowMode = () => _singleWindowMode();
 export const defaultOpenLocation = () => _defaultOpenLocation();
 export const restoreTabsOnStartup = () => _restoreTabsOnStartup();
 export const launchAtLogin = () => _launchAtLogin();
 export const launchAtLoginBusy = () => _launchAtLoginBusy();
+
+function isWindowsPackagedAutostartSupported(): boolean {
+  if (platform.os !== "windows") return false;
+  try {
+    return (
+      Boolean(OsShell.shellIntegrationStatus?.().available) &&
+      typeof OsShell.syncWindowsLaunchAtLogin === "function" &&
+      typeof OsShell.setWindowsLaunchAtLogin === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function queryOsLaunchAtLogin(): Promise<boolean> {
+  if (isWindowsPackagedAutostartSupported()) {
+    const state = OsShell.syncWindowsLaunchAtLogin();
+    if (state === "enabled") return true;
+    if (state === "disabled_by_os") return false;
+    // No VeloFiles HKCU\...\Run entry yet: check whether an earlier NSH-managed login item exists
+    // (e.g. Startup folder) and migrate it to pass `--autostart`.
+    const legacyEnabled = await Application.launchAtLogin().catch(() => false);
+    if (legacyEnabled) {
+      await Application.setLaunchAtLogin(false).catch(() => {});
+      try {
+        return OsShell.setWindowsLaunchAtLogin(true);
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+  return Application.launchAtLogin();
+}
 
 /** Refreshes the OS "launch at login" state without resetting the cached toggle or racing a write. */
 export async function refreshLaunchAtLogin(): Promise<boolean> {
@@ -1082,7 +1123,7 @@ export async function refreshLaunchAtLogin(): Promise<boolean> {
     return _launchAtLoginRefreshPromise;
   }
   const gen = ++_launchAtLoginGen;
-  const pending = Application.launchAtLogin()
+  const pending = queryOsLaunchAtLogin()
     .then((enabled) => {
       if (gen === _launchAtLoginGen && !_launchAtLoginBusy()) {
         _launchAtLogin.set(enabled);
@@ -1111,9 +1152,18 @@ export async function setLaunchAtLogin(next: boolean): Promise<void> {
   _launchAtLoginRefreshPromise = null;
   const gen = ++_launchAtLoginGen;
   try {
-    await Application.setLaunchAtLogin(next);
-    if (gen === _launchAtLoginGen) {
-      _launchAtLogin.set(next);
+    if (isWindowsPackagedAutostartSupported()) {
+      // Remove any legacy NSH-managed entry first so Windows never launches VeloFiles twice.
+      await Application.setLaunchAtLogin(false).catch(() => {});
+      const applied = OsShell.setWindowsLaunchAtLogin(next);
+      if (gen === _launchAtLoginGen) {
+        _launchAtLogin.set(applied);
+      }
+    } else {
+      await Application.setLaunchAtLogin(next);
+      if (gen === _launchAtLoginGen) {
+        _launchAtLogin.set(next);
+      }
     }
   } finally {
     _launchAtLoginBusy.set(false);
@@ -1510,6 +1560,11 @@ export function setFloatingLauncher(enabled: boolean) {
 
 export function setMinimizeToTray(enabled: boolean) {
   _minimizeToTray.set(enabled);
+  persistPrefs();
+}
+
+export function setAutostartOpenWindow(open: boolean) {
+  _autostartOpenWindow.set(open);
   persistPrefs();
 }
 

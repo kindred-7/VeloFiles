@@ -16,6 +16,7 @@ export interface ExplorerWindowSpec {
 
 const _openWindows = signal<ExplorerWindowSpec[]>([{ id: "main", isPrimary: true }]);
 const _focusedWindowId = signal<string>("main");
+const _silentTrayActive = signal(false);
 const _windowIdCtx = context<string | null>(null);
 
 export const WindowIdProvider = _windowIdCtx.Provider;
@@ -25,6 +26,15 @@ let nextWindowSeq = 2;
 export const openWindows = () => _openWindows();
 export const openWindowCount = () => _openWindows().length;
 export const focusedWindowId = () => _focusedWindowId();
+export const silentTrayActive = () => _silentTrayActive();
+
+/** Starts the app without opening any Explorer window so it stays resident in the system tray. */
+export function enterSilentBackgroundStartup() {
+  batch(() => {
+    _openWindows.set([]);
+    _silentTrayActive.set(true);
+  });
+}
 
 /** Returns the current window's ID from reactive context, falling back to the most recently focused window. */
 export function currentWindowId(): string {
@@ -55,7 +65,10 @@ export function focusExplorerWindow(id?: string): string {
   if (!_openWindows().some((w) => w.id === targetId)) {
     return openExplorerWindow();
   }
-  _focusedWindowId.set(targetId);
+  batch(() => {
+    _focusedWindowId.set(targetId);
+    _silentTrayActive.set(false);
+  });
   Window.get(targetId)?.focus();
   return targetId;
 }
@@ -95,12 +108,21 @@ export function openExplorerWindow(options?: {
   batch(() => {
     _openWindows.update((cur) => [...cur, spec]);
     _focusedWindowId.set(id);
+    _silentTrayActive.set(false);
   });
   return id;
 }
 
 export function hasVisibleExplorerWindow(): boolean {
   return _openWindows().some((w) => Boolean(Window.get(w.id)?.state()?.visible));
+}
+
+/** Returns true when CLI arguments include the login auto-start flag (`--autostart` / `/autostart`). */
+export function isAutostartLaunchArgs(args: readonly string[]): boolean {
+  return args.some((raw) => {
+    const cleaned = stripSurroundingQuotes(raw).toLowerCase();
+    return cleaned === "--autostart" || cleaned === "/autostart" || cleaned === "-autostart";
+  });
 }
 
 export interface LaunchTarget {

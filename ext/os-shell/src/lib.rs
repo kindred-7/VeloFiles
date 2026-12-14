@@ -433,6 +433,17 @@ impl OsShell {
         default_handler::set_win_e_handler(enabled)
     }
 
+    /// Queries Windows `HKCU\...\Run` auto-start state for VeloFiles and migrates any enabled
+    /// legacy entry to pass `--autostart`. Returns `"enabled"`, `"disabled_by_os"`, or `"absent"`.
+    pub fn sync_windows_launch_at_login() -> String {
+        default_handler::sync_windows_launch_at_login()
+    }
+
+    /// Registers or removes VeloFiles in Windows `HKCU\...\Run` with `--autostart` (zero UAC).
+    pub fn set_windows_launch_at_login(enabled: bool) -> Result<bool, String> {
+        default_handler::set_windows_launch_at_login(enabled)
+    }
+
     /// Returns a human-readable OS version label (e.g. `"Windows 11 24H2 (Build 26100)"`),
     /// distinguishing Windows 11 (`build >= 22000`) from Windows 10 kernel version `10.0`.
     pub fn os_version_label() -> Option<String> {
@@ -809,5 +820,46 @@ mod tests {
             ),
             r"C:\Users\me\Desktop\GodMode.{ED7BA470-8E54-465E-825C-99712043E01C}"
         );
+    }
+
+    #[test]
+    fn formats_and_matches_windows_autostart_commands() {
+        let exe = r"C:\Program Files\VeloFiles\VeloFiles.exe";
+        let cmd = default_handler::format_autostart_command(exe);
+        assert_eq!(cmd, r#""C:\Program Files\VeloFiles\VeloFiles.exe" --autostart"#);
+        assert!(default_handler::command_targets_exe(&cmd, exe));
+        assert!(default_handler::command_targets_exe(
+            r#""c:\program files\velofiles\velofiles.exe""#,
+            exe
+        ));
+        assert!(!default_handler::command_targets_exe(
+            r#""C:\Other\App.exe" --autostart"#,
+            exe
+        ));
+
+        assert!(default_handler::command_has_autostart_flag(&cmd));
+        assert!(default_handler::command_has_autostart_flag(
+            r#""C:\Program Files\VeloFiles\VeloFiles.exe" /AUTOSTART"#
+        ));
+        assert!(!default_handler::command_has_autostart_flag(
+            r#""C:\Program Files\VeloFiles\VeloFiles.exe""#
+        ));
+
+        assert!(default_handler::is_velofiles_run_entry(
+            default_handler::LEGACY_AUTOSTART_VALUE_NAME,
+            r#""C:\Users\me\AppData\Local\Programs\VeloFiles\VeloFiles.exe""#,
+            exe
+        ));
+        assert!(!default_handler::is_velofiles_run_entry(
+            "OtherApp",
+            r#""C:\Other\OtherApp.exe""#,
+            exe
+        ));
+
+        assert!(!default_handler::is_startup_approved_disabled(&[]));
+        assert!(!default_handler::is_startup_approved_disabled(&[0x02, 0, 0, 0]));
+        assert!(!default_handler::is_startup_approved_disabled(&[0x06, 0, 0, 0]));
+        assert!(default_handler::is_startup_approved_disabled(&[0x03, 0, 0, 0]));
+        assert!(default_handler::is_startup_approved_disabled(&[0x05, 0, 0, 0]));
     }
 }

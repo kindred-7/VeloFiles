@@ -7,6 +7,7 @@ import { formatError } from "../src/logger";
 import { getBundledReleaseNotes, parseReleaseNotesMarkdown } from "../src/releaseNotes";
 import {
   describeTrayUpdateState,
+  isAutostartLaunchArgs,
   isReservedKeystroke,
   normalizeKeystroke,
   parseKeyEventToShortcut,
@@ -736,4 +737,152 @@ test("Settings Shortcuts section records custom keybindings, resolves conflicts,
   await app.waitFor("id:shortcuts-reset-all-btn");
   await app.press("id:shortcuts-reset-all-btn");
   await app.waitFor("Alt+Shift+P");
+});
+
+test("detects login auto-start CLI flags and shows autostartOpenWindow switch only when launchAtLogin is enabled", async () => {
+  expect(isAutostartLaunchArgs([])).toBe(false);
+  expect(isAutostartLaunchArgs(["C:\\Projects"])).toBe(false);
+  expect(isAutostartLaunchArgs(["--autostart"])).toBe(true);
+  expect(isAutostartLaunchArgs(["/AUTOSTART"])).toBe(true);
+  expect(isAutostartLaunchArgs(['"--autostart"'])).toBe(true);
+
+  let loginEnabled = false;
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    modules: {
+      "nsh/desktop": {
+        "Application.launchAtLogin": () => loginEnabled,
+        "Application.setLaunchAtLogin": (next: boolean) => {
+          loginEnabled = next;
+        },
+      },
+    },
+  });
+  await app.waitFor("App.tsx");
+
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-view");
+  await app.waitFor("id:launch-at-login-switch");
+  expect(app.accessibility("id:launch-at-login-switch")?.checked).toBe("false");
+  expect(app.shows("id:autostart-open-window-switch")).toBe(false);
+
+  // Turning Launch at Windows login ON reveals the sub-option, defaulting to off (silent in tray)
+  await app.press("id:launch-at-login-switch");
+  await app.waitFor("id:autostart-open-window-switch");
+  expect(app.accessibility("id:autostart-open-window-switch")?.checked).toBe("false");
+
+  await app.press("id:autostart-open-window-switch");
+  expect(app.accessibility("id:autostart-open-window-switch")?.checked).toBe("true");
+
+  await app.press("id:autostart-open-window-switch");
+  expect(app.accessibility("id:autostart-open-window-switch")?.checked).toBe("false");
+
+  // Turning Launch at Windows login OFF hides the sub-option again
+  await app.press("id:launch-at-login-switch");
+  await app.waitFor("id:autostart-open-window-switch", { state: "gone" });
+});
+
+test("starts silently in system tray on --autostart by default and wakes main window on reopen", async () => {
+  const quitModes: string[] = [];
+  const traySnapshots: Array<unknown> = [];
+
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    modules: {
+      "os-shell": {
+        "OsShell.launchArgs": ["--autostart"],
+      },
+      "nsh/desktop": {
+        "Application.setQuitMode": (mode: string) => {
+          quitModes.push(mode);
+        },
+        "Tray.set": (opts: unknown) => {
+          traySnapshots.push(opts);
+        },
+      },
+    },
+  });
+
+  // Give async preference hydration time to settle: app must stay alive in tray with no window open.
+  await app.wait(80);
+  expect(app.quit()).toBe(false);
+  expect(app.windowIds()).toEqual([]);
+  expect(app.shows("id:explorer-window-main")).toBe(false);
+  expect(quitModes[quitModes.length - 1]).toBe("explicit");
+  expect(traySnapshots[traySnapshots.length - 1]).not.toBeNull();
+
+  // Reopening wakes the main Explorer window and exits temporary silent-tray mode
+  // when minimizeToTray is disabled.
+  await app.reopen();
+  await app.waitFor("id:explorer-window-main");
+  expect(app.windowIds()).toEqual(["main"]);
+  expect(quitModes[quitModes.length - 1]).toBe("platform");
+  expect(traySnapshots[traySnapshots.length - 1]).toBeNull();
+});
+
+test("keeps tray active after waking from silent --autostart when minimizeToTray is enabled", async () => {
+  const quitModes: string[] = [];
+  const traySnapshots: Array<unknown> = [];
+
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    storage: {
+      "explorer.prefs.v1": JSON.stringify({
+        autostartOpenWindow: false,
+        minimizeToTray: true,
+      }),
+    },
+    modules: {
+      "os-shell": {
+        "OsShell.launchArgs": ["--autostart"],
+      },
+      "nsh/desktop": {
+        "Application.setQuitMode": (mode: string) => {
+          quitModes.push(mode);
+        },
+        "Tray.set": (opts: unknown) => {
+          traySnapshots.push(opts);
+        },
+      },
+    },
+  });
+
+  await app.wait(80);
+  expect(app.windowIds()).toEqual([]);
+  expect(quitModes[quitModes.length - 1]).toBe("explicit");
+  expect(traySnapshots[traySnapshots.length - 1]).not.toBeNull();
+
+  await app.reopen();
+  await app.waitFor("id:explorer-window-main");
+  expect(app.windowIds()).toEqual(["main"]);
+  expect(quitModes[quitModes.length - 1]).toBe("explicit");
+  expect(traySnapshots[traySnapshots.length - 1]).not.toBeNull();
+});
+
+test("automatically opens main window on --autostart when autostartOpenWindow is enabled", async () => {
+  const quitModes: string[] = [];
+
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    storage: {
+      "explorer.prefs.v1": JSON.stringify({
+        autostartOpenWindow: true,
+        minimizeToTray: false,
+      }),
+    },
+    modules: {
+      "os-shell": {
+        "OsShell.launchArgs": ["--autostart"],
+      },
+      "nsh/desktop": {
+        "Application.setQuitMode": (mode: string) => {
+          quitModes.push(mode);
+        },
+      },
+    },
+  });
+
+  await app.waitFor("id:explorer-window-main");
+  expect(app.windowIds()).toEqual(["main"]);
+  expect(quitModes[quitModes.length - 1]).toBe("platform");
 });

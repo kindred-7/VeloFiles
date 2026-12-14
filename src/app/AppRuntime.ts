@@ -10,6 +10,7 @@ import { trimSystemIconCache } from "../components/FileEntryIcon";
 import { requestSettingsSection } from "../components/settings/settingsShared";
 import {
   applyUpdateNow,
+  autostartOpenWindow,
   availableUpdate,
   bumpRefreshTickAllWindows,
   checkUpdatesManually,
@@ -24,6 +25,7 @@ import {
   focusedWindowId,
   globalHotkeyCombo,
   hasVisibleExplorerWindow,
+  isAutostartLaunchArgs,
   launcherOpen,
   markPrimaryWindowSkipSessionRestore,
   minimizeToTray,
@@ -34,13 +36,16 @@ import {
   openLauncher,
   openNewTab,
   openSettings,
+  openWindowCount,
   parseLaunchTarget,
   parseVirtualShellNamespaceArg,
+  prefsHydrated,
   quickSearchEnabled,
   refreshGlobalDrives,
   refreshSystemClipboard,
   selectItemsInWindowFolder,
   setQuickSearchIdle,
+  silentTrayActive,
   singleWindowMode,
   stopDirWatchers,
   stopGitWatchers,
@@ -57,8 +62,11 @@ export function setupAppRuntime(options: {
   showActiveWindow: () => void;
   requestAppQuit: () => void;
   updateBadgeIcon: NonNullable<Parameters<typeof Tray.set>[0]>["icon"];
+  initialLaunchArgs?: readonly string[];
+  silentStartupCandidate?: boolean;
 }) {
-  const { showActiveWindow, requestAppQuit, updateBadgeIcon } = options;
+  const { showActiveWindow, requestAppQuit, updateBadgeIcon, silentStartupCandidate } = options;
+  let disposed = false;
 
   // Refresh OS clipboard file state, drive capacities, and folder listings on return.
   let prevLifecycle = lifecycle();
@@ -98,13 +106,18 @@ export function setupAppRuntime(options: {
     }
   };
   effect(() => {
-    const isBackgroundIdle = lifecycle() === "background" && !launcherOpen();
+    const isBackgroundIdle =
+      (lifecycle() === "background" || (silentTrayActive() && openWindowCount() === 0)) &&
+      !launcherOpen();
     setQuickSearchIdle(isBackgroundIdle);
     clearIdleTrimTimer();
     if (isBackgroundIdle) {
       idleTrimTimer = setTimeout(() => {
         idleTrimTimer = null;
-        if (lifecycle() === "background" && !launcherOpen()) {
+        if (
+          (lifecycle() === "background" || (silentTrayActive() && openWindowCount() === 0)) &&
+          !launcherOpen()
+        ) {
           trimSystemIconCache();
           try {
             DiskTree.pruneIdleScans(1800);
@@ -117,9 +130,10 @@ export function setupAppRuntime(options: {
     }
   });
 
-  // Sync quit mode and system tray icon/tooltip/menu with background-resident preference & updater state.
+  // Sync quit mode and system tray icon/tooltip/menu with background-resident preference,
+  // silent login auto-start state, and updater state.
   effect(() => {
-    const stayInTray = minimizeToTray();
+    const stayInTray = minimizeToTray() || silentTrayActive();
     const hasLauncher = quickSearchEnabled();
     const updStatus = updateStatus();
     const updVersion = availableUpdate()?.version ?? "";
@@ -197,6 +211,21 @@ export function setupAppRuntime(options: {
     const capturePromise = startShellSelectionCapture(target);
     void FileSystem.inspectProperties(target.path)
       .then((info) => {
+        if (openWindowCount() === 0) {
+          if ((target.select || !info.isDir) && info.parentPath) {
+            openExplorerWindow({ initialPath: info.parentPath, selectPath: info.path });
+          } else {
+            const winId = openExplorerWindow({ initialPath: info.path });
+            if (capturePromise) {
+              void capturePromise.then((items) => {
+                if (items.length > 0) {
+                  selectItemsInWindowFolder(winId, info.path, items);
+                }
+              });
+            }
+          }
+          return;
+        }
         showActiveWindow();
         const winId = focusedWindowId();
         if ((target.select || !info.isDir) && info.parentPath) {
@@ -281,13 +310,15 @@ export function setupAppRuntime(options: {
   };
 
   // Handle cold-start CLI arguments (e.g. `VeloFiles.exe /select,"C:\dir\file.txt"` or folder path).
-  const initialLaunchArgs = (() => {
-    try {
-      return OsShell.launchArgs?.() ?? [];
-    } catch {
-      return [];
-    }
-  })();
+  const initialLaunchArgs =
+    options.initialLaunchArgs ??
+    (() => {
+      try {
+        return OsShell.launchArgs?.() ?? [];
+      } catch {
+        return [];
+      }
+    })();
   const initialVirtualShellTarget = parseVirtualShellNamespaceArg(initialLaunchArgs);
   if (initialVirtualShellTarget) {
     forwardVirtualShellNamespace(initialVirtualShellTarget);
@@ -296,6 +327,13 @@ export function setupAppRuntime(options: {
     if (initialLaunchTarget) {
       markPrimaryWindowSkipSessionRestore();
       applyLaunchTargetInActiveWindow(initialLaunchTarget, true);
+    } else if (silentStartupCandidate) {
+      // Wait for saved preferences: stay silently in tray by default, or open main window if enabled.
+      void prefsHydrated.then(() => {
+        if (!disposed && silentTrayActive() && autostartOpenWindow() && openWindowCount() === 0) {
+          showActiveWindow();
+        }
+      });
     }
   }
 
@@ -310,7 +348,12 @@ export function setupAppRuntime(options: {
       forwardVirtualShellNamespace(virtualTarget);
       return;
     }
-    relaunch.handleSecondInstance(parseLaunchTarget(args, cwd));
+    const launchTarget = parseLaunchTarget(args, cwd);
+    if (!launchTarget && isAutostartLaunchArgs(args) && !autostartOpenWindow()) {
+      relaunch.suppressNextReopen();
+      return;
+    }
+    relaunch.handleSecondInstance(launchTarget);
   });
 
   const stopQuitRequest = Application.on("quitRequest", () => {
@@ -320,6 +363,7 @@ export function setupAppRuntime(options: {
   Application.setQuitRequestOptions({ system: true });
 
   const stopQuit = Application.on("quit", () => {
+    disposed = true;
     clearIdleTrimTimer();
     relaunch.dispose();
     Tray.set(null);
@@ -339,6 +383,7 @@ export function setupAppRuntime(options: {
   });
 
   cleanup(() => {
+    disposed = true;
     clearIdleTrimTimer();
     relaunch.dispose();
     Tray.set(null);

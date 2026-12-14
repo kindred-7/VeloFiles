@@ -2,6 +2,7 @@ import type { InputRef, MouseEvent } from "nsh";
 import { cleanup, effect, mount, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, isAvailable as desktopAvailable, Window } from "nsh/desktop";
+import { FileSystem } from "explorer-fs";
 import { OsShell } from "os-shell";
 import nshManifest from "./nsh.json";
 import appUpdateIcon from "./assets/icon-update.png";
@@ -61,11 +62,13 @@ import {
   detailsWidth,
   diskTreeTargetFromPath,
   dualPaneEnabled,
+  enterSilentBackgroundStartup,
   floatingLauncher,
   focusExplorerWindow,
   goBack,
   goForward,
   HOME_VIEW_PATH,
+  isAutostartLaunchArgs,
   isSettingsView,
   isTrashView,
   isVirtualView,
@@ -75,6 +78,7 @@ import {
   notifyLauncherWindowFocused,
   openWindowCount,
   openWindows,
+  parseLaunchTarget,
   parseVirtualShellNamespaceArg,
   propertiesEntry,
   quickLookEntry,
@@ -438,6 +442,13 @@ function Root() {
     return null;
   }
 
+  const coldLaunchTarget = parseLaunchTarget(coldLaunchArgs, FileSystem.currentDir());
+  const silentStartupCandidate =
+    desktopAvailable && isAutostartLaunchArgs(coldLaunchArgs) && !coldLaunchTarget;
+  if (silentStartupCandidate) {
+    enterSilentBackgroundStartup();
+  }
+
   applyCurrentAppearance();
   prewarmCommonSystemIcons();
   scheduleStartupUpdateCheck();
@@ -467,6 +478,8 @@ function Root() {
     showActiveWindow,
     requestAppQuit,
     updateBadgeIcon: appUpdateIcon,
+    initialLaunchArgs: coldLaunchArgs,
+    silentStartupCandidate,
   });
 
   return (
