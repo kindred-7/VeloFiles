@@ -37,6 +37,7 @@ import type { IndexedDetailsListSource } from "./listSources";
 import { ArchiveEntryContextMenuItems, EntryContextMenuItems } from "./FileListContextMenus";
 import {
   allocateDropSlotId,
+  type ExternalDrop,
   handleItemPress,
   TagDots,
   type DetailsColumnLayout,
@@ -58,6 +59,7 @@ export function FileDetailsList(props: {
   isCut: (path: string) => boolean;
   canDragEntries: () => boolean;
   entryDropDest: (entry: FileEntry) => string;
+  externalDrop: ExternalDrop;
   entryMenuPaths: (entry: FileEntry) => string[];
   ensureEntrySelectedForMenu: (entry: FileEntry) => void;
   beginEntryDrag: (entry: FileEntry, pageX: number, pageY: number, copyMode: boolean) => void;
@@ -264,6 +266,9 @@ export function FileDetailsList(props: {
                         renameEntry={() => entry()}
                         trigger={(onContextMenu) => (
                           <View
+                            onFileDragEnter={() => props.externalDrop.enter(entry())}
+                            onFileDragLeave={props.externalDrop.leave}
+                            onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
                             onContextMenu={onContextMenu}
                             ref={(r) => {
                               if (!canAcceptDrop()) return;
@@ -313,7 +318,7 @@ export function FileDetailsList(props: {
                             class={`${
                               compactView() ? "h-6" : "h-7"
                             } w-full flex-row items-center rounded-(--radius) border px-2 focus-visible:outline-none ${
-                              dropHovered()
+                              (dropHovered() || props.externalDrop.hovered(entry()))
                                 ? "border-primary bg-primary/15"
                                 : props.isSelected(entry().path)
                                   ? props.isFocusCursor(entry().path)

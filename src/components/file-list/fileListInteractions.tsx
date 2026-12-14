@@ -4,6 +4,8 @@ import { signal, View } from "nsh";
 import type { FileEntry } from "explorer-fs";
 import {
   fileTagsEnabled,
+  importDroppedFiles,
+  isNonDirectoryPath,
   openEntry,
   requestPaneFocus,
   selectOnly,
@@ -13,6 +15,29 @@ import {
   toggleSelect,
   type PaneId,
 } from "../../store";
+
+// NSH dispatches an OS file drop to the nearest listening view. Resolve the
+// destination again on release, since virtualized rows can be reused.
+export function createExternalDrop(currentPath: () => string) {
+  const target = signal("");
+  const destination = (entry?: FileEntry) => {
+    const path = entry?.isDir ? entry.path : currentPath();
+    return isNonDirectoryPath(path) ? "" : path;
+  };
+  return {
+    target,
+    enter: (entry?: FileEntry) => target.set(destination(entry)),
+    leave: () => target.set(""),
+    hovered: (entry: FileEntry) => entry.isDir && target() === entry.path,
+    drop(uris: string[], entry?: FileEntry) {
+      target.set("");
+      const dest = destination(entry);
+      if (dest) importDroppedFiles(uris, dest);
+    },
+  };
+}
+
+export type ExternalDrop = ReturnType<typeof createExternalDrop>;
 
 export interface DetailsColumnLayout {
   name: number;

@@ -34,7 +34,6 @@ import {
   gitStatusEnabled,
   gitTimeoutSecs,
   HOME_VIEW_PATH,
-  importDroppedFiles,
   inlineRename,
   isArchiveView,
   isDropTargetHovered,
@@ -101,6 +100,7 @@ import {
   COMPACT_LIST_COL_WIDTH,
   FileCompactList,
 } from "./file-list/FileCompactList";
+import { createExternalDrop } from "./file-list/fileListInteractions";
 import { FileDetailsList } from "./file-list/FileDetailsList";
 import { FileGridList } from "./file-list/FileGridList";
 import {
@@ -293,7 +293,7 @@ export function FileListView(props: {
     );
   });
 
-  const externalDropActive = signal(false);
+  const externalDrop = createExternalDrop(() => state().path);
   const detailsViewportWidth = signal(0);
   const detailsCols = computed(() => {
     const raw = detailsColumnWidths();
@@ -878,16 +878,9 @@ export function FileListView(props: {
             setActivePane(pane());
             clearSelection(pane());
           }}
-          onFileDragEnter={() => {
-            if (canAcceptPaneDrop()) externalDropActive.set(true);
-          }}
-          onFileDragLeave={() => externalDropActive.set(false)}
-          onFileDrop={(e) => {
-            externalDropActive.set(false);
-            if (canAcceptPaneDrop()) {
-              importDroppedFiles(e.uris, state().path);
-            }
-          }}
+          onFileDragEnter={() => externalDrop.enter()}
+          onFileDragLeave={externalDrop.leave}
+          onFileDrop={(e) => externalDrop.drop(e.uris)}
           class={`relative flex-1 min-w-0 bg-card focus-visible:outline-none ${
             isDropTargetHovered(paneDropId()) ? "ring-2 ring-inset ring-primary/60" : ""
           }`}
@@ -973,6 +966,7 @@ export function FileListView(props: {
                                 isCut={isCut}
                                 canDragEntries={canDragEntries}
                                 entryDropDest={entryDropDest}
+                                externalDrop={externalDrop}
                                 entryMenuPaths={entryMenuPaths}
                                 ensureEntrySelectedForMenu={ensureEntrySelectedForMenu}
                                 beginEntryDrag={beginEntryDrag}
@@ -1003,6 +997,7 @@ export function FileListView(props: {
                               isCut={isCut}
                               canDragEntries={canDragEntries}
                               entryDropDest={entryDropDest}
+                              externalDrop={externalDrop}
                               entryMenuPaths={entryMenuPaths}
                               ensureEntrySelectedForMenu={ensureEntrySelectedForMenu}
                               beginEntryDrag={beginEntryDrag}
@@ -1036,6 +1031,7 @@ export function FileListView(props: {
                           isCut={isCut}
                           canDragEntries={canDragEntries}
                           entryDropDest={entryDropDest}
+                          externalDrop={externalDrop}
                           entryMenuPaths={entryMenuPaths}
                           ensureEntrySelectedForMenu={ensureEntrySelectedForMenu}
                           beginEntryDrag={beginEntryDrag}
@@ -1129,7 +1125,7 @@ export function FileListView(props: {
                   </If>
                 }
               >
-                <FileColumnsView pane={pane()} />
+                <FileColumnsView pane={pane()} externalDrop={externalDrop} />
               </If>
             }
           >
@@ -1226,15 +1222,19 @@ export function FileListView(props: {
       </If>
 
       {/* External OS file drop target highlight */}
-      <If when={externalDropActive() && canAcceptPaneDrop()}>
+      <If when={Boolean(externalDrop.target())}>
         <View
           style={{ pointerEvents: "none" }}
-          class="absolute inset-2 z-20 items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10"
+          class={`absolute inset-2 z-20 items-center justify-center ${
+            externalDrop.target() === state().path
+              ? "rounded-xl border-2 border-dashed border-primary bg-primary/10"
+              : ""
+          }`}
         >
           <View class="flex-row items-center gap-2 rounded-lg border border-primary/40 bg-popover px-4 py-2.5 shadow-lg">
             <Icon name="folder-plus" size={16} tone="primary" />
             <Text class="text-xs font-semibold text-foreground">
-              {t("fileList.dropToCopyInto", { folder: folderTitleFromPath(state().path) })}
+              {t("fileList.dropToCopyInto", { folder: folderTitleFromPath(externalDrop.target()) })}
             </Text>
           </View>
         </View>

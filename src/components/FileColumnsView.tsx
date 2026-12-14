@@ -1,3 +1,4 @@
+import type { ExternalDrop } from "./file-list/fileListInteractions";
 import type { ListRef, ScrollRef } from "nsh";
 import { cleanup, computed, effect, List, resource, Scroll, signal, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
@@ -49,6 +50,7 @@ function normalize(p: string): string {
 }
 
 function AncestorColumn(props: {
+  externalDrop: ExternalDrop;
   pane: PaneId;
   dirPath: string;
   label: string;
@@ -114,6 +116,9 @@ function AncestorColumn(props: {
             {(entry) => (
               <BaseButton
                 selected={isHighlighted(entry().path)}
+                onFileDragEnter={() => props.externalDrop.enter(entry())}
+                onFileDragLeave={props.externalDrop.leave}
+                onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
                 accessibilityLabel={entry().name}
                 onPress={() => {
                   const item = entry();
@@ -126,7 +131,7 @@ function AncestorColumn(props: {
                 }}
                 class={`${
                   compactView() ? "h-6" : "h-7"
-                } flex-row items-center gap-2 rounded-(--radius) px-2 hover:bg-muted active:bg-accent selected:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                } flex-row items-center gap-2 rounded-(--radius) px-2 hover:bg-muted active:bg-accent selected:bg-accent ${props.externalDrop.hovered(entry()) ? "ring-2 ring-inset ring-primary" : ""} focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
               >
                 <FileEntryIcon entry={entry()} size={16} />
                 <TruncatedText
@@ -154,7 +159,7 @@ function AncestorColumn(props: {
   );
 }
 
-function ActiveColumn(props: { pane: PaneId; label: string }) {
+function ActiveColumn(props: { pane: PaneId; label: string; externalDrop: ExternalDrop }) {
   const entries = () => paneVisibleEntries(props.pane);
   const entriesSource = computed(() => createArrayListSource(entries()));
   const selectedSet = computed(() => {
@@ -254,13 +259,16 @@ function ActiveColumn(props: { pane: PaneId; label: string }) {
             return (
               <BaseButton
                 selected={isSelected(entry().path)}
+                onFileDragEnter={() => props.externalDrop.enter(entry())}
+                onFileDragLeave={props.externalDrop.leave}
+                onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
                 accessibilityLabel={entry().name}
                 onPress={() => {
                   if (!renaming()) handlePress(entry());
                 }}
                 class={`${
                   compactView() ? "h-6" : "h-7"
-                } flex-row items-center gap-2 rounded-(--radius) px-2 hover:bg-muted active:bg-accent selected:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${
+                } flex-row items-center gap-2 rounded-(--radius) px-2 hover:bg-muted active:bg-accent selected:bg-accent ${props.externalDrop.hovered(entry()) ? "ring-2 ring-inset ring-primary" : ""} focus-visible:outline-2 focus-visible:outline-ring ${
                   isCut(entry().path) ? "opacity-50" : ""
                 } ${MOTION_CLASSES.hoverWash}`}
               >
@@ -290,7 +298,7 @@ function ActiveColumn(props: { pane: PaneId; label: string }) {
 }
 
 /** Miller Columns view showing equal-width columns with auto-scroll to the active leaf column. */
-export function FileColumnsView(props: { pane: PaneId }) {
+export function FileColumnsView(props: { pane: PaneId; externalDrop: ExternalDrop }) {
   let scrollRef: ScrollRef | undefined;
 
   const segments = computed(() => FileSystem.pathSegments(paneState(props.pane).path));
@@ -343,6 +351,7 @@ export function FileColumnsView(props: { pane: PaneId }) {
         <Each of={ancestorColumns()} key={(col) => col.path}>
           {(col) => (
             <AncestorColumn
+              externalDrop={props.externalDrop}
               pane={props.pane}
               dirPath={col().path}
               label={col().label}
@@ -351,7 +360,7 @@ export function FileColumnsView(props: { pane: PaneId }) {
           )}
         </Each>
 
-        <ActiveColumn pane={props.pane} label={currentLabel()} />
+        <ActiveColumn externalDrop={props.externalDrop} pane={props.pane} label={currentLabel()} />
       </Scroll>
     </View>
   );

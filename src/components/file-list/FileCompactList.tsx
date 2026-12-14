@@ -30,6 +30,7 @@ import { GroupSectionHeader, type GridListRow } from "./FileListChrome";
 import { ArchiveEntryContextMenuItems, EntryContextMenuItems } from "./FileListContextMenus";
 import {
   allocateDropSlotId,
+  type ExternalDrop,
   handleItemPress,
   TagDots,
 } from "./fileListInteractions";
@@ -59,6 +60,7 @@ interface CompactListItemProps {
   isCut: (path: string) => boolean;
   canDragEntries: () => boolean;
   entryDropDest: (entry: FileEntry) => string;
+  externalDrop: ExternalDrop;
   entryMenuPaths: (entry: FileEntry) => string[];
   ensureEntrySelectedForMenu: (entry: FileEntry) => void;
   beginEntryDrag: (entry: FileEntry, pageX: number, pageY: number, copyMode: boolean) => void;
@@ -101,6 +103,9 @@ function CompactListItem(props: CompactListItemProps) {
         renameEntry={() => entry()}
         trigger={(onContextMenu) => (
           <View
+            onFileDragEnter={() => props.externalDrop.enter(entry())}
+            onFileDragLeave={props.externalDrop.leave}
+            onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
             onContextMenu={onContextMenu}
             ref={(r) => {
               if (!canAcceptDrop()) return;
@@ -150,7 +155,7 @@ function CompactListItem(props: CompactListItemProps) {
             class={`${
               compactView() ? "h-6" : "h-7"
             } w-full flex-row items-center gap-2 rounded-(--radius) border px-2 focus-visible:outline-none ${
-              dropHovered()
+              (dropHovered() || props.externalDrop.hovered(entry()))
                 ? "border-primary bg-primary/15"
                 : props.isSelected(entry().path)
                   ? props.isFocusCursor(entry().path)
@@ -204,6 +209,7 @@ export interface FileCompactListProps {
   isCut: (path: string) => boolean;
   canDragEntries: () => boolean;
   entryDropDest: (entry: FileEntry) => string;
+  externalDrop: ExternalDrop;
   entryMenuPaths: (entry: FileEntry) => string[];
   ensureEntrySelectedForMenu: (entry: FileEntry) => void;
   beginEntryDrag: (entry: FileEntry, pageX: number, pageY: number, copyMode: boolean) => void;
@@ -329,6 +335,7 @@ function FlatCompactList(props: FileCompactListProps) {
                   isCut={props.isCut}
                   canDragEntries={props.canDragEntries}
                   entryDropDest={props.entryDropDest}
+                  externalDrop={props.externalDrop}
                   entryMenuPaths={props.entryMenuPaths}
                   ensureEntrySelectedForMenu={props.ensureEntrySelectedForMenu}
                   beginEntryDrag={props.beginEntryDrag}
@@ -449,6 +456,7 @@ function GroupedCompactList(props: FileCompactListProps) {
                           isCut={props.isCut}
                           canDragEntries={props.canDragEntries}
                           entryDropDest={props.entryDropDest}
+                          externalDrop={props.externalDrop}
                           entryMenuPaths={props.entryMenuPaths}
                           ensureEntrySelectedForMenu={props.ensureEntrySelectedForMenu}
                           beginEntryDrag={props.beginEntryDrag}

@@ -32,6 +32,7 @@ import type { IndexedGridListSource } from "./listSources";
 import { ArchiveEntryContextMenuItems, EntryContextMenuItems } from "./FileListContextMenus";
 import {
   allocateDropSlotId,
+  type ExternalDrop,
   failedThumbnails,
   handleItemPress,
   markThumbnailFailed,
@@ -113,6 +114,7 @@ export function FileGridList(props: {
   isCut: (path: string) => boolean;
   canDragEntries: () => boolean;
   entryDropDest: (entry: FileEntry) => string;
+  externalDrop: ExternalDrop;
   entryMenuPaths: (entry: FileEntry) => string[];
   ensureEntrySelectedForMenu: (entry: FileEntry) => void;
   beginEntryDrag: (entry: FileEntry, pageX: number, pageY: number, copyMode: boolean) => void;
@@ -261,6 +263,9 @@ export function FileGridList(props: {
                             renameEntry={() => entry()}
                             trigger={(onContextMenu) => (
                               <View
+                                onFileDragEnter={() => props.externalDrop.enter(entry())}
+                                onFileDragLeave={props.externalDrop.leave}
+                                onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
                                 onContextMenu={onContextMenu}
                                 ref={(r) => {
                                   if (!canAcceptDrop()) return;
@@ -318,7 +323,7 @@ export function FileGridList(props: {
                                     ? "gap-1 px-1.5 py-1.5"
                                     : "gap-1.5 px-2 py-2.5"
                                 } ${
-                                  dropHovered()
+                                  (dropHovered() || props.externalDrop.hovered(entry()))
                                     ? "border-primary bg-primary/15"
                                     : props.isSelected(entry().path)
                                       ? props.isFocusCursor(entry().path)

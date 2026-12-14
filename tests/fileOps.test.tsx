@@ -2,7 +2,8 @@
 import { expect, open, test } from "nsh/test";
 import { FileSystem } from "explorer-fs";
 import { renameSelectionEnd } from "../src/components/InlineRenameInput";
-import { formatBytes } from "../src/format";
+import { formatBytes, pathToFileUrl } from "../src/format";
+import { createExternalDrop } from "../src/components/file-list/fileListInteractions";
 import { APP_ENTRY, DESKTOP, enterFolder } from "./testHelpers";
 
 // Keep file-operation tests off the developer's real Windows clipboard.
@@ -786,6 +787,77 @@ test("hands off to native OLE external drag when dragging a file outside the win
     expect(app.shows("id:file-drag-ghost")).toBe(false);
     await app.drop();
     expect(app.shows("label:share-me.png")).toBe(true);
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+for (const mode of ["Details", "List", "Small icons", "Columns view"]) {
+  test(`external file drops target the hovered folder in ${mode}`, async () => {
+    const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "ext-drop-" + Date.now());
+    try {
+      const pane = FileSystem.createDir(root, "pane");
+      const folder = FileSystem.createDir(pane, "drop-target");
+      const source = FileSystem.createFile(root, "external file.txt");
+      const app = await open(APP_ENTRY, DESKTOP);
+      await app.waitFor("App.tsx");
+      await enterFolder(app, pane);
+      await app.waitFor("label:drop-target");
+      if (mode === "Columns view") {
+        await app.press("label:Columns view >> nth=0");
+        await app.waitFor("id:columns-view");
+      } else if (mode !== "Details") {
+        await app.press("id:view-menu-trigger");
+        await app.waitFor(`label:${mode}`);
+        await app.press(`label:${mode}`);
+        await app.waitFor(mode === "List" ? "id:pane-left-compact-list" : "id:pane-left-grid");
+      }
+      await app.waitFor("label:drop-target");
+      await app.dropFiles("label:drop-target", [pathToFileUrl(source)]);
+      await app.waitUntil(() => app.texts().some((t) => t.includes("Copied 1 item to")));
+      const names = async (dir: string) => (await FileSystem.listDir(dir, true)).entries.map((e) => e.name);
+      expect(await names(folder)).toEqual(["external file.txt"]);
+      expect(await names(pane)).toEqual(["drop-target"]);
+      expect(await names(root)).toContain("external file.txt");
+    } finally {
+      FileSystem.deleteEntries([root]);
+    }
+  });
+}
+
+test("external file drops return to the current folder over files and blank space", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "drop-pane-" + Date.now());
+  try {
+    const pane = FileSystem.createDir(root, "pane");
+    const folder = FileSystem.createDir(pane, "child");
+    FileSystem.createFile(pane, "existing.txt");
+    const entries = (await FileSystem.listDir(pane, true)).entries;
+    const child = entries.find((e) => e.isDir)!;
+    const file = entries.find((e) => !e.isDir)!;
+    const drag = createExternalDrop(() => pane);
+    drag.enter(child);
+    expect(drag.hovered(child)).toBe(true);
+    expect(drag.target()).toBe(folder);
+    drag.leave();
+    expect(drag.target()).toBe("");
+    drag.enter(file);
+    expect(drag.target()).toBe(pane);
+    drag.leave();
+    drag.enter();
+    expect(drag.target()).toBe(pane);
+    drag.leave();
+
+    const app = await open(APP_ENTRY, DESKTOP);
+    await app.waitFor("App.tsx");
+    await enterFolder(app, pane);
+    await app.waitFor("label:existing.txt");
+    const a = FileSystem.createFile(root, "over-file.txt");
+    const b = FileSystem.createFile(root, "over-blank.txt");
+    await app.dropFiles("label:existing.txt", [pathToFileUrl(a)]);
+    await app.waitFor("label:over-file.txt");
+    await app.dropFiles("id:pane-left-row-gutter >> nth=0", [pathToFileUrl(b)]);
+    await app.waitFor("label:over-blank.txt");
+    expect((await FileSystem.listDir(folder, true)).entries.length).toBe(0);
   } finally {
     FileSystem.deleteEntries([root]);
   }
