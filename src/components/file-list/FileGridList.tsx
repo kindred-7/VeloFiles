@@ -28,7 +28,7 @@ import {
   updateFileDrag,
   type PaneId,
 } from "../../store";
-import { MOTION_CLASSES, TruncatedText } from "../../ui";
+import { Icon, MOTION_CLASSES, TruncatedText } from "../../ui";
 import { FileEntryIcon } from "../FileEntryIcon";
 import { GitStatusBadgeOverlay } from "../GitStatusBadge";
 import { InlineRenameInput } from "../InlineRenameInput";
@@ -40,6 +40,7 @@ import {
   allocateDropSlotId,
   type ExternalDrop,
   failedThumbnails,
+  FileEntryTooltip,
   handleItemPress,
   markThumbnailFailed,
   TagDots,
@@ -94,12 +95,12 @@ function SvgGridThumbnail(props: {
     <If
       when={readyUrl().length > 0}
       else={
-        <View class={`${props.iconBoxClass} items-center justify-end pb-0.5`}>
+        <View class={`${props.iconBoxClass} items-center justify-center`}>
           <FileEntryIcon entry={props.entry} size={props.iconSize} />
         </View>
       }
     >
-      <View class={`relative ${props.thumbClass} items-center justify-end`}>
+      <View class={`relative ${props.thumbClass} items-center justify-center`}>
         <View
           testID="grid-svg-thumbnail"
           class={`size-full items-center justify-center overflow-hidden rounded-md border border-border/60 bg-white p-1 ${
@@ -147,31 +148,48 @@ function ShellGridThumbnail(props: {
     const state = getCachedShellThumbnail(thumbKey());
     return state?.status === "ready" ? state.url : "";
   };
+  const isVideo = () => props.entry.kind === "video";
+  const badgeBoxClass = () =>
+    props.iconSize >= 96 ? "size-4.5" : props.iconSize >= 48 ? "size-4" : "size-3.5";
+  const badgeIconSize = () => (props.iconSize >= 96 ? 10 : props.iconSize >= 48 ? 9 : 8);
 
   return (
     <If
       when={readyUrl().length > 0}
       else={
-        <View class={`${props.iconBoxClass} items-center justify-end pb-0.5`}>
+        <View class={`${props.iconBoxClass} items-center justify-center`}>
           <FileEntryIcon entry={props.entry} size={props.iconSize} />
         </View>
       }
     >
-      <View class={`relative ${props.thumbClass} items-center justify-end`}>
-        <Image
-          testID="grid-shell-thumbnail"
-          src={readyUrl()}
-          onError={() =>
-            markShellThumbnailFailed(
-              props.entry.path,
-              props.entry.modifiedMs,
-              props.entry.size,
-              GRID_THUMBNAIL_EDGE,
-            )
-          }
-          style={{ objectPosition: "center bottom" }}
-          class={`size-full object-contain ${props.entry.isHidden ? "opacity-50" : ""}`}
-        />
+      <View class={`relative ${props.thumbClass} items-center justify-center`}>
+        <View
+          class={`relative size-full items-center justify-center overflow-hidden rounded-md ${
+            isVideo() ? "border border-border/60 bg-muted/50" : ""
+          } ${props.entry.isHidden ? "opacity-50" : ""}`}
+        >
+          <Image
+            testID="grid-shell-thumbnail"
+            src={readyUrl()}
+            onError={() =>
+              markShellThumbnailFailed(
+                props.entry.path,
+                props.entry.modifiedMs,
+                props.entry.size,
+                GRID_THUMBNAIL_EDGE,
+              )
+            }
+            class={`size-full ${isVideo() ? "object-cover" : "object-contain"}`}
+          />
+          <If when={isVideo()}>
+            <View
+              style={{ pointerEvents: "none" }}
+              class={`absolute right-1.5 bottom-1.5 ${badgeBoxClass()} items-center justify-center rounded-full bg-black/55`}
+            >
+              <Icon name="play-filled" size={badgeIconSize()} tone="inverse" />
+            </View>
+          </If>
+        </View>
         <GitStatusBadgeOverlay path={props.entry.path} iconSize={props.iconSize} />
       </View>
     </If>
@@ -339,6 +357,7 @@ export function FileGridList(props: {
                                 onFileDragLeave={props.externalDrop.leave}
                                 onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
                                 onContextMenu={onContextMenu}
+                                tooltip={!renaming() ? <FileEntryTooltip entry={entry()} /> : undefined}
                                 ref={(r) => {
                                   if (!canAcceptDrop()) return;
                                   if (!dropSlotId) {
@@ -393,7 +412,7 @@ export function FileGridList(props: {
                                 class={`w-full min-w-0 overflow-hidden items-center justify-start rounded-(--radius) border focus-visible:outline-none ${
                                   compactView()
                                     ? "gap-1 px-1.5 py-1.5"
-                                    : "gap-1.5 px-2 py-2.5"
+                                    : "gap-1.5 px-2 py-2"
                                 } ${
                                   (dropHovered() || props.externalDrop.hovered(entry()))
                                     ? "border-primary bg-primary/15"
@@ -423,7 +442,7 @@ export function FileGridList(props: {
                                           }
                                           else={
                                             <View
-                                              class={`${gridMetrics().iconBoxClass} items-center justify-end pb-0.5`}
+                                              class={`${gridMetrics().iconBoxClass} items-center justify-center`}
                                             >
                                               <FileEntryIcon
                                                 entry={entry()}
@@ -433,16 +452,19 @@ export function FileGridList(props: {
                                           }
                                         >
                                           <View
-                                            class={`relative ${gridMetrics().thumbClass} items-center justify-end`}
+                                            class={`relative ${gridMetrics().thumbClass} items-center justify-center`}
                                           >
-                                            <Image
-                                              src={pathToFileUrl(entry().path)}
-                                              onError={() => markThumbnailFailed(entry().path)}
-                                              style={{ objectPosition: "center bottom" }}
-                                              class={`size-full object-contain ${
+                                            <View
+                                              class={`size-full items-center justify-center overflow-hidden rounded-md ${
                                                 entry().isHidden ? "opacity-50" : ""
                                               }`}
-                                            />
+                                            >
+                                              <Image
+                                                src={pathToFileUrl(entry().path)}
+                                                onError={() => markThumbnailFailed(entry().path)}
+                                                class="size-full object-contain"
+                                              />
+                                            </View>
                                             <GitStatusBadgeOverlay
                                               path={entry().path}
                                               iconSize={gridMetrics().iconSize}

@@ -1,10 +1,14 @@
-// Shared row interaction helpers, tag dot badges, and thumbnail failure cache for FileListView modes.
+// Shared row interaction helpers, tag dot badges, hover infotips, and thumbnail failure cache.
 import type { PressEvent } from "nsh";
 import { signal, View } from "nsh";
+import { Tooltip } from "nsh/base";
 import type { FileEntry } from "explorer-fs";
+import { formatBytes, formatDate, kindLabel } from "../../format";
+import { t } from "../../i18n";
 import {
   fileTagsEnabled,
   importDroppedFiles,
+  isArchiveView,
   isNonDirectoryPath,
   openEntry,
   requestPaneFocus,
@@ -15,6 +19,13 @@ import {
   toggleSelect,
   type PaneId,
 } from "../../store";
+import { Text } from "../../ui";
+import {
+  fileInfoTipCacheKey,
+  fileInfoTipCacheVersion,
+  getCachedFileInfoTip,
+  requestFileInfoTip,
+} from "./shellThumbnailCache";
 
 // NSH dispatches an OS file drop to the nearest listening view. Resolve the
 // destination again on release, since virtualized rows can be reused.
@@ -38,6 +49,57 @@ export function createExternalDrop(currentPath: () => string) {
 }
 
 export type ExternalDrop = ReturnType<typeof createExternalDrop>;
+
+/**
+ * Explorer-style hover tooltip showing Windows Shell's localized multi-line InfoTip
+ * (type, size, video/audio duration, image dimensions, file version, etc.), lazily fetched
+ * only when the user hovers an item and backed by an instant local fallback.
+ */
+export function FileEntryTooltip(props: { entry: FileEntry }) {
+  const triggerFetch = () => {
+    const e = props.entry;
+    if (!e || isArchiveView(e.path) || isNonDirectoryPath(e.path)) return;
+    requestFileInfoTip(e.path, e.modifiedMs, e.size);
+  };
+
+  const lines = (): string[] => {
+    const e = props.entry;
+    void fileInfoTipCacheVersion();
+    if (!isArchiveView(e.path) && !isNonDirectoryPath(e.path)) {
+      const key = fileInfoTipCacheKey(e.path, e.modifiedMs, e.size);
+      const cached = getCachedFileInfoTip(key);
+      if (cached && cached.length > 0) return cached;
+    }
+    const fallback: string[] = [`${t("common.type")}: ${kindLabel(e)}`];
+    if (!e.isDir) {
+      fallback.push(`${t("common.size")}: ${formatBytes(e.size)}`);
+    }
+    if (e.modifiedMs > 0) {
+      fallback.push(`${t("common.dateModified")}: ${formatDate(e.modifiedMs)}`);
+    }
+    return fallback;
+  };
+
+  return (
+    <Tooltip
+      placement="bottom"
+      offset={6}
+      delay={550}
+      onOpen={triggerFetch}
+      class="max-w-72 rounded-(--radius) border border-border bg-popover px-2.5 py-2 shadow-md"
+      startingClass="opacity-0 scale-95"
+      endingClass="opacity-0 scale-95"
+    >
+      <View testID="file-entry-tooltip" class="gap-0.5">
+        <Each of={lines()} key={(_, idx) => `${idx}`}>
+          {(line) => (
+            <Text class="text-xs leading-4 text-popover-foreground">{line()}</Text>
+          )}
+        </Each>
+      </View>
+    </Tooltip>
+  );
+}
 
 export interface DetailsColumnLayout {
   name: number;

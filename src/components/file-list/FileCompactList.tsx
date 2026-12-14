@@ -31,6 +31,7 @@ import { ArchiveEntryContextMenuItems, EntryContextMenuItems } from "./FileListC
 import {
   allocateDropSlotId,
   type ExternalDrop,
+  FileEntryTooltip,
   handleItemPress,
   TagDots,
 } from "./fileListInteractions";
@@ -107,6 +108,7 @@ function CompactListItem(props: CompactListItemProps) {
             onFileDragLeave={props.externalDrop.leave}
             onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
             onContextMenu={onContextMenu}
+            tooltip={!renaming() ? <FileEntryTooltip entry={entry()} /> : undefined}
             ref={(r) => {
               if (!canAcceptDrop()) return;
               if (!dropSlotId) {

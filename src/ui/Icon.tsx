@@ -186,6 +186,7 @@ export type IconName =
   | "undo-2"
   | "redo-2"
   | "play"
+  | "play-filled"
   | "pause"
   | "volume-2"
   | "volume-x"
@@ -213,10 +214,14 @@ export type IconTone =
   | "media"
   | "archive"
   | "success"
-  | "warning";
+  | "warning"
+  | "inverse";
 
 const LinuxPenguin: string =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.5 8.5V7a3.5 3.5 0 0 1 7 0v1.5c2 1.8 3.5 4.8 3.5 7.5 0 2.2-1.5 3.5-3.5 3.5h-7C6.5 19.5 5 18.2 5 16c0-2.7 1.5-5.7 3.5-7.5Z'/%3E%3Cpath d='M9 19.5c-.5-1.2-.5-3.5.5-5.2a3.2 3.2 0 0 1 5 0c1 1.7 1 4 .5 5.2'/%3E%3Cpath d='M10.5 9.2 12 10.6l1.5-1.4'/%3E%3Cpath d='M10.2 6.8h.01'/%3E%3Cpath d='M13.8 6.8h.01'/%3E%3Cpath d='M7 21h3.5'/%3E%3Cpath d='M13.5 21H17'/%3E%3C/svg%3E";
+
+const PlayFilled: string =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M8.5 5.6c0-1.15 1.25-1.86 2.24-1.27l9.7 5.8a1.48 1.48 0 0 1 0 2.54l-9.7 5.8c-.99.59-2.24-.12-2.24-1.27V5.6Z'/%3E%3C/svg%3E";
 
 const ICONS: Record<IconName, string> = {
   "arrow-left": ArrowLeft,
@@ -303,6 +308,7 @@ const ICONS: Record<IconName, string> = {
   "undo-2": Undo2,
   "redo-2": Redo2,
   play: Play,
+  "play-filled": PlayFilled,
   pause: Pause,
   "volume-2": Volume2,
   "volume-x": VolumeX,
@@ -332,6 +338,7 @@ const TONE_CLASS: Record<IconTone, string> = {
   archive: "text-archive",
   success: "text-success",
   warning: "text-warning",
+  inverse: "text-white",
 };
 
 export function Icon(props: {

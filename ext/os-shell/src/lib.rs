@@ -32,6 +32,7 @@ pub use drag_out::ExternalDragResult;
 pub use drives::DriveInfo;
 pub use icons::{SystemIconRequest, SystemIconResult};
 pub use quick_access::PinnedFolder;
+pub use thumbnails::ShellThumbnailInfo;
 pub use trash::{TrashItem, TrashJobProgress};
 
 /// Exports the `os-shell` native module to TSX.
@@ -503,6 +504,38 @@ impl OsShell {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (path, max_edge);
+            None
+        }
+    }
+
+    /// Returns a `data:image/jpeg;base64,...` poster thumbnail plus optional media duration in
+    /// whole seconds (`PKEY_Media_Duration`) from the Windows Shell.
+    pub async fn file_thumbnail_info(path: String, max_edge: u32) -> Option<ShellThumbnailInfo> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            blocking(move || thumbnails::thumbnail_info(&path, max_edge))
+                .await
+                .unwrap_or_default()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (path, max_edge);
+            None
+        }
+    }
+
+    /// Returns the native localized multi-line Windows Shell hover InfoTip (`IQueryInfo::GetInfoTip`)
+    /// for `path` (type, size, video/audio duration, image dimensions, file version, etc.).
+    pub async fn file_info_tip(path: String) -> Option<String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            blocking(move || thumbnails::file_info_tip(&path))
+                .await
+                .unwrap_or_default()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
             None
         }
     }
