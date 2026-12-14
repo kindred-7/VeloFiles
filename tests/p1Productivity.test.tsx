@@ -95,6 +95,7 @@ test("TransferProgressBanner supports pausing, resuming, and cancelling an activ
     const app = await open(APP_ENTRY, {
       ...DESKTOP,
       modules: {
+        "os-shell": { "OsShell.writeFileClipboard": 0 },
         "explorer-fs": {
           "FileSystem.startTransferJob": () => 88,
           "FileSystem.pollTransferJob": () => ({

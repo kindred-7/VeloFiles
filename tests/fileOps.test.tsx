@@ -5,8 +5,70 @@ import { renameSelectionEnd } from "../src/components/InlineRenameInput";
 import { formatBytes } from "../src/format";
 import { APP_ENTRY, DESKTOP, enterFolder } from "./testHelpers";
 
+// Keep file-operation tests off the developer's real Windows clipboard.
+const clipboardDesktop = {
+  ...DESKTOP,
+  modules: {
+    "os-shell": {
+      "OsShell.writeFileClipboard": 1,
+      "OsShell.clipboardSequence": 1,
+    },
+  },
+};
+
+test("publishes the selected paths and preferred effect for copy and cut", async () => {
+  const writes: unknown[] = [];
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    modules: {
+      "os-shell": {
+        "OsShell.writeFileClipboard": (...args: unknown[]) => writes.push(args),
+      },
+    },
+  });
+  await app.waitFor("App.tsx");
+  await app.press("label:App.tsx");
+  await app.keyboard.press("mod+c");
+  await app.keyboard.press("mod+x");
+  const file = FileSystem.currentDir() + "\\App.tsx";
+  expect(writes).toEqual([[[file], false, 0], [[file], true, 0]]);
+});
+
+test("does not move a file after another app replaces the cut", async () => {
+  let reads = 0;
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    modules: {
+      "os-shell": {
+        "OsShell.writeFileClipboard": 1,
+        "OsShell.clipboardSequence": 2,
+      },
+      nsh: { "Clipboard.readFiles": () => { reads++; return []; } },
+    },
+  });
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "clipboard-" + Date.now());
+  try {
+    const dest = FileSystem.createDir(root, "destination");
+    FileSystem.createFile(root, "sample.txt");
+    await app.waitFor("App.tsx");
+    await enterFolder(app, root);
+    await app.waitFor("label:sample.txt");
+    await app.press("label:sample.txt");
+    await app.keyboard.press("mod+x");
+    await enterFolder(app, dest);
+    await app.waitFor("This folder is empty");
+    const before = reads;
+    await app.keyboard.press("mod+v");
+    await app.waitUntil(() => reads > before);
+    expect((await FileSystem.listDir(dest, true)).entries.length).toBe(0);
+    expect((await FileSystem.listDir(root, true)).entries.some((e) => e.name === "sample.txt")).toBe(true);
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
 test("supports Ctrl+Z / Ctrl+Y undo and redo for rename and copy", async () => {
-  const app = await open(APP_ENTRY, DESKTOP);
+  const app = await open(APP_ENTRY, clipboardDesktop);
   await app.waitFor("App.tsx");
 
   const tempBase = `${FileSystem.currentDir()}\\.nsh`;
@@ -151,7 +213,7 @@ test("moves tags to the other pane and restores their paths on undo and redo", a
 });
 
 test("partially completed cut can be undone, redone and retried for remaining files", async () => {
-  const app = await open(APP_ENTRY, DESKTOP);
+  const app = await open(APP_ENTRY, clipboardDesktop);
   await app.waitFor("App.tsx");
   const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "partial-transfer-" + Date.now());
   try {
@@ -190,7 +252,7 @@ test("partially completed cut can be undone, redone and retried for remaining fi
 });
 
 test("retries a partially blocked move undo without replaying files already restored", async () => {
-  const app = await open(APP_ENTRY, DESKTOP);
+  const app = await open(APP_ENTRY, clipboardDesktop);
   await app.waitFor("App.tsx");
   const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "partial-undo-" + Date.now());
   try {
@@ -228,7 +290,7 @@ test("retries a partially blocked move undo without replaying files already rest
 });
 
 test("cutting a folder preserves nested tags at the collision-resolved destination", async () => {
-  const app = await open(APP_ENTRY, DESKTOP);
+  const app = await open(APP_ENTRY, clipboardDesktop);
   await app.waitFor("App.tsx");
   const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "folder-tags-" + Date.now());
   try {
@@ -266,7 +328,7 @@ test("cutting a folder preserves nested tags at the collision-resolved destinati
 
 test("resolves copy and move name conflicts with Overwrite, Skip, Keep both, and Apply to all", async () => {
   const curDir = FileSystem.currentDir();
-  const app = await open(APP_ENTRY, DESKTOP);
+  const app = await open(APP_ENTRY, clipboardDesktop);
   await app.waitFor("App.tsx");
   const root = FileSystem.createDir(curDir + "\\.nsh", "conflict-e2e-" + Date.now());
   try {

@@ -23,11 +23,11 @@ import {
   askConflictResolution,
   beginBackgroundTask,
   captureActionOrigin,
-  clipboard,
+  clipboardForPaste,
   endBackgroundTask,
   refreshSystemClipboard,
   removeActiveTransfer,
-  setInternalClipboard,
+  finishCut,
   showNotice,
   upsertActiveTransfer,
   type ActionOrigin,
@@ -322,7 +322,7 @@ export async function pasteHere(targetPane?: PaneId) {
   const origin = captureActionOrigin();
   const dest = origin.tabs.paneState(targetPane ?? origin.tabs.activePane()).path;
   if (!dest || isNonDirectoryPath(dest)) return;
-  const clip = clipboard();
+  const clip = clipboardForPaste();
   if (!clip) {
     await transferEntries("copy", await refreshSystemClipboard(), dest, origin);
     return;
@@ -330,8 +330,7 @@ export async function pasteHere(targetPane?: PaneId) {
   const kind = clip.mode === "cut" ? "move" : "copy";
   const result = await transferEntries(kind, clip.paths, dest, origin);
   if (clip.mode === "cut" && result.processedCount > 0) {
-    const remaining = clip.paths.slice(result.processedCount);
-    setInternalClipboard(remaining.length ? { mode: "cut", paths: remaining } : null);
+    finishCut(clip, result.processedCount);
   }
 }
 

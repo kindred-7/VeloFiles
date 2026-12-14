@@ -214,11 +214,34 @@ const _activeTaskCount = signal(0);
 const _activeTransfers = signal<ActiveTransferProgress[]>([]);
 
 let systemClipboardSignatureAtInternalCopy = "";
+let publishedSequence = 0;
 let progressErrorTimer: ReturnType<typeof setTimeout> | null = null;
 let confirmingQuit = false;
 
-export function setInternalClipboard(next: ClipboardState | null) {
+function publishClipboard(next: ClipboardState | null, expected = 0) {
+  const paths = next?.paths ?? [];
+  publishedSequence = OsShell.writeFileClipboard(paths, next?.mode === "cut", expected);
+  if (publishedSequence) _systemClipboardFiles.set(paths);
+  systemClipboardSignatureAtInternalCopy = pathListSignature(_systemClipboardFiles());
   _clipboard.set(next);
+}
+
+// Never replay an old cut after the clipboard changed, even if the new
+// payload contains the same paths with a different preferred drop effect.
+export function clipboardForPaste() {
+  if (publishedSequence && OsShell.clipboardSequence() !== publishedSequence) {
+    publishedSequence = 0;
+    _clipboard.set(null);
+  }
+  return _clipboard();
+}
+
+export function finishCut(clip: ClipboardState, processedCount: number) {
+  if (clipboardForPaste() !== clip) return;
+  const remaining = clip.paths.slice(processedCount);
+  const next = remaining.length ? { mode: "cut" as const, paths: remaining } : null;
+  if (publishedSequence) publishClipboard(next, publishedSequence);
+  else _clipboard.set(next);
 }
 
 export function setDialogState(next: ExplorerDialog | null, targetUi?: WindowActionUi) {
@@ -382,11 +405,18 @@ function pathListSignature(paths: readonly string[]): string {
 /** Reads local files currently copied in the OS clipboard (e.g. from Windows Explorer). */
 export async function refreshSystemClipboard(): Promise<string[]> {
   try {
+    const before = _clipboard();
     const uris = await Clipboard.readFiles();
+    if (_clipboard() !== before) return _systemClipboardFiles();
     const paths = fileUrlsToPaths(uris);
     _systemClipboardFiles.set(paths);
     const sig = pathListSignature(paths);
-    if (paths.length > 0 && _clipboard() && sig !== systemClipboardSignatureAtInternalCopy) {
+    if (
+      clipboardForPaste() &&
+      !publishedSequence &&
+      paths.length > 0 &&
+      sig !== systemClipboardSignatureAtInternalCopy
+    ) {
       _clipboard.set(null);
     }
     return paths;
@@ -398,8 +428,7 @@ export async function refreshSystemClipboard(): Promise<string[]> {
 export function copySelected(overridePaths?: string[]) {
   const paths = (overridePaths ?? selectedPaths()).filter((p) => !isArchiveView(p));
   if (paths.length === 0) return;
-  systemClipboardSignatureAtInternalCopy = pathListSignature(_systemClipboardFiles());
-  _clipboard.set({ mode: "copy", paths });
+  publishClipboard({ mode: "copy", paths });
   showNotice(
     paths.length === 1
       ? t("actions.copiedOne")
@@ -413,8 +442,7 @@ export function copySelected(overridePaths?: string[]) {
 export function cutSelected(overridePaths?: string[]) {
   const paths = (overridePaths ?? selectedPaths()).filter((p) => !isArchiveView(p));
   if (paths.length === 0) return;
-  systemClipboardSignatureAtInternalCopy = pathListSignature(_systemClipboardFiles());
-  _clipboard.set({ mode: "cut", paths });
+  publishClipboard({ mode: "cut", paths });
   showNotice(
     paths.length === 1
       ? t("actions.cutOne")

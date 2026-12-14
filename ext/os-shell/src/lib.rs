@@ -8,6 +8,8 @@ mod context_menu;
 mod default_handler;
 mod drag_out;
 mod drives;
+#[cfg(windows)]
+mod file_clipboard;
 mod fonts;
 mod icons;
 mod logging;
@@ -44,6 +46,26 @@ pub struct OsShell;
 
 #[module]
 impl OsShell {
+    /// Publish a copy/cut, or update a previous cut only if its sequence still matches.
+    /// Returns zero when the system clipboard is unavailable.
+    pub fn write_file_clipboard(paths: Vec<String>, cut: bool, expected: u32) -> u32 {
+        #[cfg(windows)]
+        return file_clipboard::write(paths, cut, expected);
+        #[cfg(not(windows))]
+        {
+            let _ = (paths, cut, expected);
+            0
+        }
+    }
+
+    /// Current Windows clipboard revision, or zero on other platforms.
+    pub fn clipboard_sequence() -> u32 {
+        #[cfg(windows)]
+        return file_clipboard::sequence();
+        #[cfg(not(windows))]
+        return 0;
+    }
+
     /// Lists mounted drives / root volumes with capacity and free space.
     pub fn drives() -> Vec<DriveInfo> {
         drives::list_drives()
