@@ -562,6 +562,12 @@ impl FileSystem {
         watch::set_watched_dirs(paths);
     }
 
+    /// Watches immediate directories (`paths`) and subtree-recursive directories (`recursive_paths`)
+    /// for live filesystem changes.
+    pub fn set_watched_dirs_ex(paths: Vec<String>, recursive_paths: Vec<String>) {
+        watch::set_watched_dirs_ex(paths, recursive_paths);
+    }
+
     /// Drains and returns normalized paths of watched directories that changed since the last call.
     pub fn take_dir_changes() -> Vec<String> {
         watch::take_dir_changes()
@@ -912,8 +918,15 @@ mod tests {
     }
 
     #[cfg(windows)]
+    fn watch_test_lock() -> &'static std::sync::Mutex<()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+    }
+
+    #[cfg(windows)]
     #[test]
     fn watches_directory_changes_and_releases_handle_on_stop() {
+        let _guard = watch_test_lock().lock().unwrap_or_else(|e| e.into_inner());
         let dir = make_temp_dir("watch");
         let dir_str = dir.to_string_lossy().into_owned();
         let expected_key = dir_str.replace('/', "\\").trim_end_matches('\\').to_lowercase();
@@ -942,6 +955,40 @@ mod tests {
         // Stopping watchers must release the directory handle immediately so removal succeeds.
         FileSystem::stop_all_watchers();
         fs::remove_dir_all(&dir).expect("watched directory handle should be released on stop");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn watches_recursive_subtree_changes_and_releases_handle_on_stop() {
+        let _guard = watch_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = make_temp_dir("watch_rec");
+        let sub = dir.join("nested");
+        fs::create_dir_all(&sub).unwrap();
+        let dir_str = dir.to_string_lossy().into_owned();
+        let expected_key = dir_str.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+
+        FileSystem::stop_all_watchers();
+        let _ = FileSystem::take_dir_changes();
+        FileSystem::set_watched_dirs_ex(vec![], vec![dir_str.clone()]);
+
+        std::thread::sleep(std::time::Duration::from_millis(40));
+
+        let probe = sub.join("nested_probe.txt");
+        fs::write(&probe, "hello recursive watch").unwrap();
+
+        let mut detected = false;
+        for _ in 0..30 {
+            let changes = FileSystem::take_dir_changes();
+            if changes.iter().any(|c| c == &expected_key) {
+                detected = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(detected, "expected recursive ReadDirectoryChangesW to detect nested file creation");
+
+        FileSystem::stop_all_watchers();
+        fs::remove_dir_all(&dir).expect("recursive watched directory handle should be released on stop");
     }
 
     #[test]

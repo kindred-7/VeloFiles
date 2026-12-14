@@ -75,6 +75,11 @@ test("Smart Collections are opt-in: hidden by default, enabled via Settings, and
     await app.waitFor("report_2025.pdf");
     expect(await app.count("ignore.txt")).toBe(0);
 
+    // 4b. External file added inside a nested subfolder auto-refreshes the active smart:// view
+    const nestedDir = FileSystem.createDir(dirA, "sub");
+    FileSystem.writeTextFile(`${nestedDir}\\report_2027.pdf`, "report-live");
+    await app.waitFor("report_2027.pdf");
+
     // 5. Open Edit Rules dialog from banner and save cleanly
     await app.press("id:smart-banner-edit-btn");
     await app.waitFor("id:smart-collection-dialog");

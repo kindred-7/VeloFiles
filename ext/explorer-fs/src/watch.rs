@@ -122,13 +122,14 @@ mod win {
     }
 
     pub(super) struct DirWatcher {
+        pub(super) recursive: bool,
         stop_flag: Arc<AtomicBool>,
         stop_event: isize,
         thread: Option<JoinHandle<()>>,
     }
 
     impl DirWatcher {
-        pub(super) fn spawn(path: String, key: String) -> Option<Self> {
+        pub(super) fn spawn(path: String, key: String, recursive: bool) -> Option<Self> {
             let p = Path::new(&path);
             if !p.is_dir() {
                 return None;
@@ -172,7 +173,14 @@ mod win {
             let thread = match thread::Builder::new()
                 .name("velofiles-dir-watch".into())
                 .spawn(move || {
-                    watch_loop(dir_handle, io_event, stop_event, loop_stop_flag, key);
+                    watch_loop(
+                        dir_handle,
+                        io_event,
+                        stop_event,
+                        loop_stop_flag,
+                        key,
+                        recursive,
+                    );
                 }) {
                 Ok(t) => t,
                 Err(_) => {
@@ -186,6 +194,7 @@ mod win {
             };
 
             Some(Self {
+                recursive,
                 stop_flag,
                 stop_event,
                 thread: Some(thread),
@@ -216,6 +225,7 @@ mod win {
         stop_event: isize,
         stop_flag: Arc<AtomicBool>,
         key: String,
+        recursive: bool,
     ) {
         let mut buf = vec![0u8; 16 * 1024];
         let mut overlapped = Box::new(Overlapped {
@@ -248,7 +258,7 @@ mod win {
                     dir_handle,
                     buf.as_mut_ptr().cast::<c_void>(),
                     buf.len() as u32,
-                    0, // immediate directory only
+                    if recursive { 1 } else { 0 },
                     NOTIFY_FILTER,
                     std::ptr::null_mut(),
                     &mut *overlapped as *mut Overlapped,
@@ -340,14 +350,29 @@ mod win {
 /// Replaces the active set of watched directories, starting new watchers and stopping
 /// obsolete ones cleanly so handles are never leaked when navigating away.
 pub fn set_watched_dirs(paths: Vec<String>) {
+    set_watched_dirs_ex(paths, Vec::new());
+}
+
+/// Replaces the active set of watched directories, supporting both immediate-only (`paths`)
+/// and subtree-recursive (`recursive_paths`) OS directory watchers.
+pub fn set_watched_dirs_ex(paths: Vec<String>, recursive_paths: Vec<String>) {
     #[cfg(windows)]
     {
         let epoch = win::WATCHER_GEN.fetch_add(1, Ordering::AcqRel) + 1;
-        let mut desired: HashMap<String, String> = HashMap::new();
+        let mut desired: HashMap<String, (String, bool)> = HashMap::new();
         for p in paths {
             let key = normalize_key(&p);
             if !key.is_empty() {
-                desired.entry(key).or_insert(p);
+                desired.entry(key).or_insert((p, false));
+            }
+        }
+        for p in recursive_paths {
+            let key = normalize_key(&p);
+            if !key.is_empty() {
+                desired
+                    .entry(key)
+                    .and_modify(|e| e.1 = true)
+                    .or_insert((p, true));
             }
         }
 
@@ -356,18 +381,21 @@ pub fn set_watched_dirs(paths: Vec<String>) {
 
         if let Ok(mut map) = win::watchers().lock() {
             let obsolete: Vec<String> = map
-                .keys()
-                .filter(|k| !desired.contains_key(*k))
-                .cloned()
+                .iter()
+                .filter(|(k, w)| match desired.get(*k) {
+                    Some((_, rec)) => w.recursive != *rec,
+                    None => true,
+                })
+                .map(|(k, _)| k.clone())
                 .collect();
             for k in obsolete {
                 if let Some(w) = map.remove(&k) {
                     to_stop.push(w);
                 }
             }
-            for (k, raw) in desired {
+            for (k, (raw, rec)) in desired {
                 if !map.contains_key(&k) {
-                    to_start.push((k, raw));
+                    to_start.push((k, raw, rec));
                 }
             }
         }
@@ -381,11 +409,11 @@ pub fn set_watched_dirs(paths: Vec<String>) {
 
         let spawn_and_insert = move || {
             let mut started = Vec::new();
-            for (k, raw) in to_start {
+            for (k, raw, rec) in to_start {
                 if win::WATCHER_GEN.load(Ordering::Acquire) != epoch {
                     break;
                 }
-                if let Some(w) = win::DirWatcher::spawn(raw, k.clone()) {
+                if let Some(w) = win::DirWatcher::spawn(raw, k.clone(), rec) {
                     started.push((k, w));
                 }
             }
@@ -421,7 +449,7 @@ pub fn set_watched_dirs(paths: Vec<String>) {
     }
     #[cfg(not(windows))]
     {
-        let _ = paths;
+        let _ = (paths, recursive_paths);
     }
 }
 

@@ -3,8 +3,9 @@ import { View } from "nsh";
 import { folderTitleFromPath } from "../../format";
 import { t } from "../../i18n";
 import {
+  activeSmartConditions,
   bumpRefreshTick,
-  formatSmartCollectionSummary,
+  formatSmartConditionSummary,
   openEditSmartCollectionDialog,
   smartCollectionDisplayName,
   smartCollectionForPath,
@@ -26,7 +27,11 @@ export function SmartCollectionBanner(props: { path: string; pane: PaneId }) {
 
   const summary = () => {
     const col = collection();
-    return col ? formatSmartCollectionSummary(col) : t("smartCollections.missingDesc");
+    if (!col) return t("smartCollections.missingDesc");
+    const active = activeSmartConditions(col.conditions, col.selectConditions);
+    if (active.length === 0) return t("smartCollections.allItems");
+    const joiner = col.matchMode === "all" ? " · " : " / ";
+    return active.map(formatSmartConditionSummary).join(joiner);
   };
 
   const scopeChip = () => {
