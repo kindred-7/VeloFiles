@@ -357,6 +357,17 @@ test("resolves copy and move name conflicts with Overwrite, Skip, Keep both, and
   }
 });
 
+test("typing replaces the default new folder name", async () => {
+  const app = await open(APP_ENTRY, DESKTOP);
+  await app.waitFor("App.tsx");
+  await app.keyboard.press("mod+shift+n");
+  await app.waitFor("id:dialog-name-input");
+  expect(app.value("id:dialog-name-input")).toBe("New folder");
+  await app.keyboard.press("x");
+  await app.keyboard.press("y");
+  expect(app.value("id:dialog-name-input")).toBe("xy");
+});
+
 test("batch renames multiple selected files with F2, live preview, and Ctrl+Z / Ctrl+Y undo", async () => {
   const curDir = FileSystem.currentDir();
   const app = await open(APP_ENTRY, DESKTOP);

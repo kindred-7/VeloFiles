@@ -190,6 +190,9 @@ export function ExplorerDialogs() {
                     error={error()}
                     returnKeyType="done"
                     onSubmit={submit}
+                    selectTextOnFocus={
+                      singleDialog()?.kind === "newFolder" && name() === t("dialogs.newFolderDefault")
+                    }
                     testID="dialog-name-input"
                   />
 

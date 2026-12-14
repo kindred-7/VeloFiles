@@ -57,6 +57,7 @@ export function Field(props: {
   help?: string;
   placeholder?: string;
   masked?: boolean;
+  selectTextOnFocus?: boolean;
   returnKeyType?: "next" | "done";
   onSubmit?: () => void;
   testID?: string;
@@ -74,6 +75,7 @@ export function Field(props: {
         onSubmit={() => props.onSubmit?.()}
         placeholder={props.placeholder}
         masked={props.masked}
+        selectTextOnFocus={props.selectTextOnFocus}
         accessibilityLabel={props.label}
         accessibilityState={{ invalid: !!props.error }}
         accessibilityDescribedBy={message() ? (line() ?? null) : null}
