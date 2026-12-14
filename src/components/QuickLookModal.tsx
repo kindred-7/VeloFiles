@@ -112,16 +112,13 @@ export function QuickLookModal() {
 
     if (state === "pending") {
       clearSlowTimer();
-      // Only show a loading placeholder for genuinely slow files (>150ms) or initial open.
-      if (!committed()) {
-        showSlowLoading.set(true);
-      } else {
-        slowTimer = setTimeout(() => {
-          if (previewRes.state() === "pending" && quickLookEntry()?.path === target.path) {
-            showSlowLoading.set(true);
-          }
-        }, 150);
-      }
+      // Delay the loading placeholder briefly even on initial open so fast local previews
+      // (videos, images, text) never flash "Loading…" for a single frame before mounting.
+      slowTimer = setTimeout(() => {
+        if (previewRes.state() === "pending" && quickLookEntry()?.path === target.path) {
+          showSlowLoading.set(true);
+        }
+      }, 150);
     } else if (state === "errored") {
       clearSlowTimer();
       showSlowLoading.set(false);
@@ -623,7 +620,9 @@ export function QuickLookModal() {
                     }
                   >
                     <View class="flex-1 items-center justify-center">
-                      <Text class="text-sm text-muted-foreground">{t("quickLook.loading")}</Text>
+                      <If when={showSlowLoading()}>
+                        <Text class="text-sm text-muted-foreground">{t("quickLook.loading")}</Text>
+                      </If>
                     </View>
                   </If>
                 }

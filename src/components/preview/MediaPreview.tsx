@@ -35,28 +35,120 @@ export function VideoPreviewBody(props: {
   const rateIdx = signal(1); // 1x
   const duration = signal(0);
   const currentTime = signal(0);
+  const scrubbing = signal(false);
+  const scrubTime = signal(0);
+  const buffering = signal(false);
+  const videoReady = signal(false);
   const videoSize = signal<{ width: number; height: number } | null>(null);
   const errorMsg = signal<string | null>(null);
 
+  let anchorMediaTime = 0;
+  let anchorWallMs = performance.now();
+  let hasProgressAnchor = false;
+  let hasLoadedCurrentSrc = false;
+  let lastLiveSeekMs = 0;
+  let rafId: number | undefined;
+  let readyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const stopRaf = () => {
+    if (rafId !== undefined) {
+      cancelAnimationFrame(rafId);
+      rafId = undefined;
+    }
+  };
+
+  const clearReadyTimer = () => {
+    if (readyTimer !== null) {
+      clearTimeout(readyTimer);
+      readyTimer = null;
+    }
+  };
+
+  cleanup(() => {
+    stopRaf();
+    clearReadyTimer();
+  });
+
+  const resetAnchor = (mediaTime: number, armed = true) => {
+    anchorMediaTime = mediaTime;
+    anchorWallMs = performance.now();
+    hasProgressAnchor = armed;
+  };
+
   effect(() => {
     void props.fileUrl;
+    stopRaf();
+    clearReadyTimer();
+    hasLoadedCurrentSrc = false;
     paused.set(!previewMediaAutoPlay());
     muted.set(previewMediaMuted());
     loop.set(previewMediaLoop());
     duration.set(0);
     currentTime.set(0);
+    scrubbing.set(false);
+    scrubTime.set(0);
+    buffering.set(false);
+    videoReady.set(false);
     videoSize.set(null);
     errorMsg.set(null);
+    resetAnchor(0, false);
   });
 
   const rate = () => MEDIA_RATES[rateIdx()] ?? 1;
-  const cycleRate = () => rateIdx.update((i) => (i + 1) % MEDIA_RATES.length);
-  const skip = (delta: number) => {
+  const cycleRate = () => {
+    // Pause interpolation briefly until the native player emits its first progress tick at the
+    // new rate so the scrubber doesn't creep ahead while Windows Media Foundation re-clocks.
+    hasProgressAnchor = false;
+    rateIdx.update((i) => (i + 1) % MEDIA_RATES.length);
+  };
+  const clampTime = (seconds: number) => {
     const dur = duration();
-    const next = Math.max(0, Math.min(dur > 0 ? dur : currentTime() + delta, currentTime() + delta));
+    return Math.max(0, Math.min(dur > 0 ? dur : Math.max(0, seconds), seconds));
+  };
+  const seekTo = (seconds: number) => {
+    const next = clampTime(seconds);
+    if (next > 0 && !videoReady()) {
+      clearReadyTimer();
+      videoReady.set(true);
+    }
+    resetAnchor(next, hasProgressAnchor);
     currentTime.set(next);
     videoRef?.seek(next);
   };
+  const skip = (delta: number) => seekTo(currentTime() + delta);
+  const togglePlayPause = () => {
+    if (paused() && duration() > 0 && currentTime() >= duration() - 0.25) {
+      resetAnchor(0, true);
+      currentTime.set(0);
+      videoRef?.seek(0);
+    } else {
+      resetAnchor(currentTime(), hasProgressAnchor);
+    }
+    paused.update((p) => !p);
+  };
+
+  // Interpolate playback position at display refresh rate between native onProgress ticks
+  // so the scrubber glides smoothly at 60fps instead of stepping every 250ms.
+  effect(() => {
+    const running = !paused() && !scrubbing() && !buffering() && duration() > 0 && !errorMsg();
+    stopRaf();
+    if (!running) return;
+    const tick = () => {
+      rafId = undefined;
+      if (paused() || scrubbing() || buffering() || duration() <= 0) return;
+      if (hasProgressAnchor) {
+        const elapsedSec = Math.max(0, (performance.now() - anchorWallMs) / 1000) * rate();
+        const projected = Math.min(duration(), anchorMediaTime + Math.min(elapsedSec, 0.35));
+        if (projected > currentTime()) {
+          currentTime.set(projected);
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  });
+
+  const displayTime = () => (scrubbing() ? scrubTime() : currentTime());
 
   return (
     <View testID="video-preview" class="flex-1 min-h-0">
@@ -64,90 +156,180 @@ export function VideoPreviewBody(props: {
         when={errorMsg()}
         else={
           <View class="flex-1 min-h-0">
-            <View class="flex-1 min-h-0 items-center justify-center bg-black">
+            <View
+              testID="video-surface"
+              class="relative flex-1 min-h-0 items-center justify-center bg-background"
+            >
               <Video
                 ref={(r) => (videoRef = r)}
                 src={props.fileUrl}
-                controls
+                controls={false}
                 paused={paused()}
                 muted={muted()}
                 repeat={loop()}
                 rate={rate()}
+                progressUpdateInterval={50}
                 onLoad={(e) => {
+                  hasLoadedCurrentSrc = true;
                   duration.set(Number.isFinite(e.duration) ? e.duration : 0);
                   if (e.size.width > 0 && e.size.height > 0) {
                     videoSize.set(e.size);
                   }
+                  resetAnchor(0, true);
+                  clearReadyTimer();
+                  readyTimer = setTimeout(() => {
+                    readyTimer = null;
+                    videoReady.set(true);
+                  }, 60);
+                }}
+                onBuffer={(e) => {
+                  buffering.set(Boolean(e.isBuffering));
+                  if (!e.isBuffering) {
+                    resetAnchor(currentTime(), hasProgressAnchor);
+                  }
                 }}
                 onProgress={(e) => {
-                  if (Number.isFinite(e.currentTime)) currentTime.set(e.currentTime);
+                  if (!hasLoadedCurrentSrc) return;
                   if (Number.isFinite(e.duration) && e.duration > 0) duration.set(e.duration);
+                  if (!Number.isFinite(e.currentTime)) return;
+                  if (e.currentTime > 0 && !videoReady()) {
+                    clearReadyTimer();
+                    videoReady.set(true);
+                  }
+                  resetAnchor(e.currentTime, true);
+                  if (scrubbing()) return;
+                  // Keep monotonic forward progress across tiny interpolation lead (<120ms),
+                  // while snapping immediately on real seeks, loops, or larger drift.
+                  const cur = currentTime();
+                  if (e.currentTime >= cur || cur - e.currentTime > 0.12) {
+                    currentTime.set(e.currentTime);
+                  }
                 }}
                 onEnd={() => {
-                  if (!loop()) paused.set(true);
+                  if (!loop()) {
+                    stopRaf();
+                    const dur = duration();
+                    if (dur > 0) {
+                      resetAnchor(dur, true);
+                      currentTime.set(dur);
+                    }
+                    paused.set(true);
+                  } else {
+                    resetAnchor(0, true);
+                    currentTime.set(0);
+                  }
                 }}
                 onError={(e) => {
+                  stopRaf();
+                  clearReadyTimer();
                   errorMsg.set(e.message || t("quickLook.videoUnsupported"));
                 }}
-                class="size-full"
+                class={`size-full transition-opacity duration-150 ${
+                  videoReady() ? "opacity-100" : "opacity-0"
+                }`}
               />
-            </View>
-            <View class="h-11 flex-row items-center justify-between gap-3 border-t border-border bg-card px-4">
-              <View class="flex-row items-center gap-1.5">
-                <IconButton
-                  icon={paused() ? "play" : "pause"}
-                  size="sm"
-                  accessibilityLabel={paused() ? t("quickLook.playVideo") : t("quickLook.pauseVideo")}
-                  tooltip={paused() ? t("quickLook.play") : t("quickLook.pause")}
-                  onPress={() => paused.update((p) => !p)}
-                />
-                <IconButton
-                  icon="rotate-ccw"
-                  size="xs"
-                  accessibilityLabel={t("quickLook.seekBack10")}
-                  tooltip={t("quickLook.back10s")}
-                  onPress={() => skip(-10)}
-                />
-                <IconButton
-                  icon="rotate-cw"
-                  size="xs"
-                  accessibilityLabel={t("quickLook.seekForward10")}
-                  tooltip={t("quickLook.forward10s")}
-                  onPress={() => skip(10)}
-                />
-                <IconButton
-                  icon={muted() ? "volume-x" : "volume-2"}
-                  size="xs"
-                  accessibilityLabel={muted() ? t("quickLook.unmute") : t("quickLook.mute")}
-                  tooltip={muted() ? t("quickLook.unmute") : t("quickLook.mute")}
-                  onPress={() => muted.update((m) => !m)}
-                />
-                <IconButton
-                  icon="repeat"
-                  size="xs"
-                  accessibilityLabel={t("quickLook.toggleLoop")}
-                  tooltip={loop() ? t("quickLook.loopOn") : t("quickLook.loopOff")}
-                  selected={loop()}
-                  onPress={() => loop.update((l) => !l)}
-                />
-                <Button
-                  label={`${rate()}×`}
-                  variant="ghost"
-                  size="xs"
-                  onPress={cycleRate}
-                />
-              </View>
-              <View class="flex-row items-center gap-3">
-                <If when={videoSize()}>
-                  {(sz) => (
-                    <Text class="text-xs text-muted-foreground tabular-nums">
-                      {sz().width} × {sz().height}
-                    </Text>
-                  )}
+              <View
+                testID="video-click-overlay"
+                onPress={togglePlayPause}
+                class="absolute inset-0 items-center justify-center"
+              >
+                <If when={paused()}>
+                  <View
+                    testID="video-paused-overlay"
+                    class="size-12 items-center justify-center rounded-full bg-black/55 shadow-md"
+                  >
+                    <Icon name="play-filled" size={22} tone="inverse" />
+                  </View>
                 </If>
-                <Text class="text-xs font-medium text-foreground tabular-nums">
-                  {formatMediaTime(currentTime())} / {formatMediaTime(duration())}
-                </Text>
+              </View>
+            </View>
+            <View class="gap-1.5 border-t border-border bg-card px-4 pt-2 pb-2.5">
+              <Slider
+                testID="video-scrubber"
+                accessibilityLabel={t("quickLook.playbackPosition")}
+                value={displayTime()}
+                min={0}
+                max={Math.max(1, duration())}
+                step={0}
+                disabled={duration() <= 0}
+                onChange={({ value }) => {
+                  const v = clampTime(typeof value === "number" ? value : value[0]);
+                  scrubbing.set(true);
+                  scrubTime.set(v);
+                  const now = performance.now();
+                  if (now - lastLiveSeekMs >= 120) {
+                    lastLiveSeekMs = now;
+                    videoRef?.seek(v);
+                  }
+                }}
+                onChangeEnd={({ value }) => {
+                  const v = clampTime(typeof value === "number" ? value : value[0]);
+                  scrubbing.set(false);
+                  seekTo(v);
+                }}
+                trackClass="h-4 justify-center"
+                indicatorClass="h-1 rounded-full bg-muted"
+                rangeClass="rounded-full bg-primary"
+                thumbClass="size-3 rounded-full border-2 border-primary bg-background shadow-xs"
+              />
+              <View class="flex-row items-center justify-between gap-3">
+                <View class="flex-row items-center gap-1.5">
+                  <IconButton
+                    testID="video-toggle-play"
+                    icon={paused() ? "play" : "pause"}
+                    size="sm"
+                    accessibilityLabel={paused() ? t("quickLook.playVideo") : t("quickLook.pauseVideo")}
+                    tooltip={paused() ? t("quickLook.play") : t("quickLook.pause")}
+                    onPress={togglePlayPause}
+                  />
+                  <IconButton
+                    icon="rotate-ccw"
+                    size="xs"
+                    accessibilityLabel={t("quickLook.seekBack10")}
+                    tooltip={t("quickLook.back10s")}
+                    onPress={() => skip(-10)}
+                  />
+                  <IconButton
+                    icon="rotate-cw"
+                    size="xs"
+                    accessibilityLabel={t("quickLook.seekForward10")}
+                    tooltip={t("quickLook.forward10s")}
+                    onPress={() => skip(10)}
+                  />
+                  <IconButton
+                    icon={muted() ? "volume-x" : "volume-2"}
+                    size="xs"
+                    accessibilityLabel={muted() ? t("quickLook.unmute") : t("quickLook.mute")}
+                    tooltip={muted() ? t("quickLook.unmute") : t("quickLook.mute")}
+                    onPress={() => muted.update((m) => !m)}
+                  />
+                  <IconButton
+                    icon="repeat"
+                    size="xs"
+                    accessibilityLabel={t("quickLook.toggleLoop")}
+                    tooltip={loop() ? t("quickLook.loopOn") : t("quickLook.loopOff")}
+                    selected={loop()}
+                    onPress={() => loop.update((l) => !l)}
+                  />
+                  <Button
+                    label={`${rate()}×`}
+                    variant="ghost"
+                    size="xs"
+                    onPress={cycleRate}
+                  />
+                </View>
+                <View class="flex-row items-center gap-3">
+                  <If when={videoSize()}>
+                    {(sz) => (
+                      <Text class="text-xs text-muted-foreground tabular-nums">
+                        {sz().width} × {sz().height}
+                      </Text>
+                    )}
+                  </If>
+                  <Text class="text-xs font-medium text-foreground tabular-nums">
+                    {formatMediaTime(displayTime())} / {formatMediaTime(duration())}
+                  </Text>
+                </View>
               </View>
             </View>
           </View>
