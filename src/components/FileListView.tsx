@@ -18,6 +18,7 @@ import {
   compactView,
   conflictPrompt,
   currentWindowId,
+  autoFitNameColumn,
   detailsColumnWidths,
   dualPaneEnabled,
   editingPath,
@@ -302,11 +303,14 @@ export function FileListView(props: {
     const fixedNonName =
       raw.modified + (showKind ? raw.kind : 0) + raw.size + actionsWidth + 18;
     const avail = detailsViewportWidth();
+    const autoFit = autoFitNameColumn();
 
     if (isGlobal) {
       const usable =
         avail > 0 ? Math.max(520, Math.floor(avail - 16)) : raw.name + fixedNonName + 260;
-      const nameWidth = Math.min(raw.name, Math.max(160, Math.floor(usable * 0.28)));
+      const nameWidth = autoFit
+        ? Math.min(raw.name, Math.max(160, Math.floor(usable * 0.28)))
+        : raw.name;
       const locationWidth = Math.max(140, usable - nameWidth - fixedNonName);
       const rowWidth = nameWidth + locationWidth + fixedNonName;
       return {
@@ -321,7 +325,7 @@ export function FileListView(props: {
     }
 
     const nameWidth =
-      avail > 0 && raw.name + fixedNonName > avail - 16
+      autoFit && avail > 0 && raw.name + fixedNonName > avail - 16
         ? Math.max(120, Math.floor(avail - 16 - fixedNonName))
         : raw.name;
     const rowWidth = nameWidth + fixedNonName;

@@ -146,7 +146,7 @@ export const DEFAULT_DETAILS_COLUMN_WIDTHS: DetailsColumnWidths = {
 };
 
 const DETAILS_COLUMN_BOUNDS: Record<DetailsColumnKey, { min: number; max: number }> = {
-  name: { min: 140, max: 800 },
+  name: { min: 140, max: 1600 },
   modified: { min: 88, max: 280 },
   kind: { min: 64, max: 260 },
   size: { min: 64, max: 220 },
@@ -236,6 +236,7 @@ interface SavedPrefs {
   gitMaxConcurrency?: number;
   pinnedShellVerbs?: PinnedShellVerb[];
   detailsColumns?: Partial<DetailsColumnWidths>;
+  autoFitNameColumn?: boolean;
 }
 
 const KNOWN_USER_FOLDER_IDS = new Set([
@@ -399,6 +400,7 @@ const _gitTimeoutSecs = signal(5);
 const _gitMaxChildRepos = signal(64);
 const _gitMaxConcurrency = signal(2);
 const _pinnedShellVerbs = signal<PinnedShellVerb[]>([]);
+const _autoFitNameColumn = signal(true);
 const _detailsColumnWidths = signal<DetailsColumnWidths>({ ...DEFAULT_DETAILS_COLUMN_WIDTHS });
 
 function normalizeFavPath(path: string): string {
@@ -630,6 +632,7 @@ function persistPrefs() {
     gitMaxConcurrency: _gitMaxConcurrency(),
     pinnedShellVerbs: _pinnedShellVerbs(),
     detailsColumns: _detailsColumnWidths(),
+    autoFitNameColumn: _autoFitNameColumn(),
   };
   void Storage.setItem(PREFS_KEY, JSON.stringify(payload)).catch((err) => {
     logWarn("prefs", "Failed to persist preferences", err);
@@ -916,6 +919,9 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
           }
         }
         _detailsColumnWidths.set(next);
+        _autoFitNameColumn.set(
+          saved.autoFitNameColumn ?? (next.name === DEFAULT_DETAILS_COLUMN_WIDTHS.name),
+        );
       }
     });
     applyAppearance(_themePref(), _accentColor(), _fontFamilyPref());
@@ -1858,9 +1864,11 @@ export function reorderPinnedShellVerb(key: string, toIndex: number, persist = t
   return changed;
 }
 
+export const autoFitNameColumn = () => _autoFitNameColumn();
 export const detailsColumnWidths = () => _detailsColumnWidths();
 
 export function setDetailsColumnWidth(col: DetailsColumnKey, width: number, persist = true) {
+  if (col === "name") _autoFitNameColumn.set(false);
   const clamped = clampColumnWidth(col, width);
   _detailsColumnWidths.update((prev) =>
     prev[col] === clamped ? prev : { ...prev, [col]: clamped },
@@ -1871,7 +1879,11 @@ export function setDetailsColumnWidth(col: DetailsColumnKey, width: number, pers
 }
 
 export function resetDetailsColumnWidth(col: DetailsColumnKey) {
-  setDetailsColumnWidth(col, DEFAULT_DETAILS_COLUMN_WIDTHS[col], true);
+  batch(() => {
+    setDetailsColumnWidth(col, DEFAULT_DETAILS_COLUMN_WIDTHS[col], false);
+    if (col === "name") _autoFitNameColumn.set(true);
+  });
+  persistPrefs();
 }
 
 export function setPreviewSpaceQuickLook(enabled: boolean) {

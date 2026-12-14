@@ -1,6 +1,6 @@
 // Virtualized Details view for FileListView with resizable columns, grouping, global search columns, and drag/drop.
 import type { ListRef } from "nsh";
-import { cleanup, effect, List, View } from "nsh";
+import { cleanup, effect, List, Scroll, View } from "nsh";
 import { FileSystem, type FileEntry } from "explorer-fs";
 import { displayEntryName, formatBytes, formatDate, kindLabel } from "../../format";
 import { t } from "../../i18n";
@@ -108,8 +108,12 @@ export function FileDetailsList(props: {
   });
 
   return (
-    <View
+    <Scroll
+      horizontal
+      testID={`pane-${pane()}-details-scroll`}
       class="flex-1 min-w-0"
+      contentClass="flex-col min-w-full h-full"
+      contentStyle={{ width: props.cols.rowWidth + 16 }}
       onLayout={(e) => {
         const w = e.bounds.size.width;
         if (w > 0) {
@@ -476,6 +480,6 @@ export function FileDetailsList(props: {
       </List>
       <MarqueeOverlay pane={pane()} rect={marquee.visualRect} />
       </View>
-    </View>
+    </Scroll>
   );
 }

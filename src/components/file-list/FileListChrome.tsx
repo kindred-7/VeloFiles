@@ -80,7 +80,8 @@ function ColumnResizeHandle(props: {
       }}
       onResponderMove={(e) => {
         const dx = e.pageX - startX;
-        if (Math.abs(dx) >= 2) moved = true;
+        if (!moved && Math.abs(dx) < 2) return;
+        moved = true;
         setDetailsColumnWidth(props.col, startW + dx, false);
       }}
       onResponderRelease={(e) => {
@@ -94,12 +95,14 @@ function ColumnResizeHandle(props: {
             return;
           }
           lastClickAt = now;
+          return;
         }
+        lastClickAt = 0;
         setDetailsColumnWidth(props.col, startW + dx, true);
       }}
       onResponderTerminate={() => {
         dragging.set(false);
-        setDetailsColumnWidth(props.col, props.getWidth(), true);
+        if (moved) setDetailsColumnWidth(props.col, props.getWidth(), true);
       }}
       class="group items-center justify-center"
     >

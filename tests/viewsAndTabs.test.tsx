@@ -1404,3 +1404,36 @@ test("List view lays out items top-to-bottom across horizontal columns, remember
     FileSystem.deleteEntries([root]);
   }
 });
+
+test("wide Name columns scroll the Details header and rows together", async () => {
+  const app = await open(APP_ENTRY, { ...DESKTOP, width: 960 });
+  await app.waitFor("App.tsx");
+  const handle = () => app.layout("id:col-resize-name")!;
+  const row = () => app.layout("label:App.tsx")!;
+  const start = handle().x;
+  const width = row().width;
+  await app.drag("id:col-resize-name", { x: 300, y: 0 });
+  expect(handle().x - start).toBeGreaterThanOrEqual(295);
+  expect(row().width - width).toBeGreaterThanOrEqual(295);
+  const right = handle().x;
+  const left = row().x;
+  await app.scroll("id:pane-left-details-scroll", 140);
+  await app.waitUntil(() => handle().x < right - 50);
+  expect(Math.abs((right - handle().x) - (left - row().x))).toBeLessThanOrEqual(1);
+});
+
+test("restores a wide Name column and resets it to fit the pane", async () => {
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    width: 960,
+    storage: { "explorer.prefs.v1": JSON.stringify({ detailsColumns: { name: 1000 } }) },
+  });
+  await app.waitFor("App.tsx");
+  const row = () => app.layout("label:App.tsx")!;
+  expect(row().width).toBeGreaterThanOrEqual(1300);
+  await app.scroll("id:pane-left-details-scroll", 500);
+  await app.waitUntil(() => (app.layout("id:col-resize-name")?.x ?? 9999) < 950);
+  await app.drag("id:col-resize-name", { x: 0, y: 0 });
+  await app.drag("id:col-resize-name", { x: 0, y: 0 });
+  await app.waitUntil(() => row().width < 650);
+});
