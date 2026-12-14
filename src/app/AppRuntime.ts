@@ -1,6 +1,6 @@
 // App-level desktop runtime setup: lifecycle watchers, idle memory trim, system tray, and CLI/relaunch handling.
 import { cleanup, effect, lifecycle } from "nsh";
-import { Application, Tray } from "nsh/desktop";
+import { Application, Tray, Window } from "nsh/desktop";
 import { DiskTree } from "disk-tree";
 import { FileSystem } from "explorer-fs";
 import { OsShell } from "os-shell";
@@ -204,6 +204,21 @@ export function setupAppRuntime(options: {
     return Promise.resolve(OsShell.captureShellSelection(target.path)).catch(() => []);
   };
 
+  const finishShellSelection = (
+    capture: Promise<string[]> | null,
+    winId: string,
+    folder: string,
+  ) => {
+    void capture?.then((items) => {
+      if (!items.length) return;
+      const target = Window.get(winId);
+      if (!target || !selectItemsInWindowFolder(winId, folder, items)) return;
+      // Windows can activate the cloaked IShellWindows proxy. Once it has
+      // closed, return focus to the window that received the selection.
+      if (focusedWindowId() === winId) target.focus();
+    });
+  };
+
   const applyLaunchTargetInActiveWindow = (
     target: LaunchTarget,
     reuseCurrentTab = false,
@@ -240,13 +255,7 @@ export function setupAppRuntime(options: {
           } else {
             openNewTab(info.path);
           }
-          if (capturePromise) {
-            void capturePromise.then((items) => {
-              if (items.length > 0) {
-                selectItemsInWindowFolder(winId, info.path, items);
-              }
-            });
-          }
+          finishShellSelection(capturePromise, winId, info.path);
         }
       })
       .catch((err) => {
@@ -272,13 +281,7 @@ export function setupAppRuntime(options: {
             openExplorerWindow({ initialPath: info.parentPath, selectPath: info.path });
           } else {
             const winId = openExplorerWindow({ initialPath: info.path });
-            if (capturePromise) {
-              void capturePromise.then((items) => {
-                if (items.length > 0) {
-                  selectItemsInWindowFolder(winId, info.path, items);
-                }
-              });
-            }
+            finishShellSelection(capturePromise, winId, info.path);
           }
         })
         .catch((err) => {
