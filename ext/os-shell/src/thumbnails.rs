@@ -6,26 +6,44 @@
 //! module exposes the same bitmap as a base64 JPEG data URI so Grid view and the Details pane can
 //! show matching thumbnails.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 use crate::icons::base64_encode;
 
 /// Maximum number of extracted thumbnails kept in memory (path + mtime + size keyed).
 const MAX_CACHE_ENTRIES: usize = 256;
+/// Maximum number of negative hits ("no shell thumbnail provider") cached separately so browsing
+/// folders full of unknown file types never evicts real video poster thumbnails.
+const MAX_MISS_ENTRIES: usize = 512;
 /// Upper bound for the requested thumbnail edge; larger requests waste shell work and memory.
 const MAX_EDGE_PX: u32 = 512;
+/// Safety upper bound for decoded HBITMAP dimensions (higher than `MAX_EDGE_PX` so third-party
+/// codec handlers that return a slightly oversized cached bitmap are not silently discarded).
+const MAX_BITMAP_EDGE_PX: u32 = 2048;
 
-fn thumbnail_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+struct ThumbnailCache {
+    hits: HashMap<String, String>,
+    misses: HashSet<String>,
+}
+
+fn thumbnail_cache() -> &'static Mutex<ThumbnailCache> {
+    static CACHE: OnceLock<Mutex<ThumbnailCache>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ThumbnailCache {
+            hits: HashMap::new(),
+            misses: HashSet::new(),
+        })
+    })
 }
 
 /// Releases every cached thumbnail data URI (called when the app trims idle memory).
 pub fn trim_thumbnail_cache() {
     if let Ok(mut cache) = thumbnail_cache().lock() {
-        cache.clear();
-        cache.shrink_to_fit();
+        cache.hits.clear();
+        cache.hits.shrink_to_fit();
+        cache.misses.clear();
+        cache.misses.shrink_to_fit();
     }
 }
 
@@ -42,17 +60,31 @@ pub fn thumbnail_data_uri(path: &str, max_edge: u32) -> Option<String> {
     let key = thumbnail_cache_key(path, edge);
 
     if let Ok(cache) = thumbnail_cache().lock() {
-        if let Some(hit) = cache.get(&key) {
-            return hit.clone();
+        if let Some(hit) = cache.hits.get(&key) {
+            return Some(hit.clone());
+        }
+        if cache.misses.contains(&key) {
+            return None;
         }
     }
 
     let result = extract_shell_thumbnail(path, edge);
     if let Ok(mut cache) = thumbnail_cache().lock() {
-        if cache.len() >= MAX_CACHE_ENTRIES {
-            cache.clear();
+        match &result {
+            Some(uri) => {
+                cache.misses.remove(&key);
+                if cache.hits.len() >= MAX_CACHE_ENTRIES {
+                    cache.hits.clear();
+                }
+                cache.hits.insert(key, uri.clone());
+            }
+            None => {
+                if cache.misses.len() >= MAX_MISS_ENTRIES {
+                    cache.misses.clear();
+                }
+                cache.misses.insert(key);
+            }
         }
-        cache.insert(key, result.clone());
     }
     result
 }
@@ -106,8 +138,7 @@ fn encode_rgba_jpeg_data_uri(width: u32, height: u32, rgba: &[u8]) -> Option<Str
 fn extract_shell_thumbnail(path: &str, edge: u32) -> Option<String> {
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::UI::Shell::{
-        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK,
-        SIIGBF_THUMBNAILONLY,
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY,
     };
     use windows::core::PCWSTR;
 
@@ -144,7 +175,7 @@ fn extract_shell_thumbnail(path: &str, edge: u32) -> Option<String> {
                     cx: edge as i32,
                     cy: edge as i32,
                 },
-                SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK,
+                SIIGBF_THUMBNAILONLY,
             )
             .ok()?
     };
@@ -174,7 +205,12 @@ unsafe fn hbitmap_to_rgba(
     };
     let width = bitmap.bmWidth.max(0) as u32;
     let height = bitmap.bmHeight.max(0) as u32;
-    if got_bitmap == 0 || width == 0 || height == 0 || width > 512 || height > 512 {
+    if got_bitmap == 0
+        || width == 0
+        || height == 0
+        || width > MAX_BITMAP_EDGE_PX
+        || height > MAX_BITMAP_EDGE_PX
+    {
         unsafe {
             let _ = DeleteObject(HGDIOBJ(hbitmap.0));
         };

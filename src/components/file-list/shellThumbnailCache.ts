@@ -5,6 +5,7 @@ import { signal } from "nsh";
 import { OsShell } from "os-shell";
 
 const MAX_CACHE_ENTRIES = 240;
+const MAX_FAILED_ENTRIES = 512;
 const MAX_CONCURRENCY = 2;
 
 /** Grid cells are at most ~128 logical px, so 256 covers 2x displays without wasting cache. */
@@ -20,7 +21,8 @@ interface PendingJob {
   maxEdge: number;
 }
 
-const cache = new Map<string, ShellThumbnailState>();
+const readyCache = new Map<string, { status: "ready"; url: string }>();
+const failedCache = new Map<string, { status: "failed" }>();
 const inFlight = new Set<string>();
 const queue: PendingJob[] = [];
 let activeCount = 0;
@@ -40,22 +42,50 @@ export function shellThumbCacheKey(
 }
 
 export function getCachedShellThumbnail(key: string): ShellThumbnailState | undefined {
-  const hit = cache.get(key);
-  if (!hit) return undefined;
-  // Refresh LRU recency
-  cache.delete(key);
-  cache.set(key, hit);
-  return hit;
+  const ready = readyCache.get(key);
+  if (ready) {
+    // Refresh LRU recency
+    readyCache.delete(key);
+    readyCache.set(key, ready);
+    return ready;
+  }
+  const failed = failedCache.get(key);
+  if (failed) {
+    failedCache.delete(key);
+    failedCache.set(key, failed);
+    return failed;
+  }
+  return undefined;
 }
 
 function storeResult(key: string, value: ShellThumbnailState) {
-  if (cache.has(key)) {
-    cache.delete(key);
-  } else if (cache.size >= MAX_CACHE_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
+  if (value.status === "ready") {
+    failedCache.delete(key);
+    if (readyCache.has(key)) {
+      readyCache.delete(key);
+    } else if (readyCache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = readyCache.keys().next().value;
+      if (oldest !== undefined) readyCache.delete(oldest);
+    }
+    readyCache.set(key, value);
+  } else {
+    readyCache.delete(key);
+    if (failedCache.has(key)) {
+      failedCache.delete(key);
+    } else if (failedCache.size >= MAX_FAILED_ENTRIES) {
+      const oldest = failedCache.keys().next().value;
+      if (oldest !== undefined) failedCache.delete(oldest);
+    }
+    failedCache.set(key, value);
   }
-  cache.set(key, value);
+  _version.update((n) => n + 1);
+}
+
+/** Releases cached thumbnail data URIs when the app trims idle memory in the background tray. */
+export function trimShellThumbnailCache(): void {
+  if (readyCache.size === 0 && failedCache.size === 0) return;
+  readyCache.clear();
+  failedCache.clear();
   _version.update((n) => n + 1);
 }
 
@@ -86,7 +116,7 @@ export function requestShellThumbnail(
   maxEdge: number,
 ): void {
   const key = shellThumbCacheKey(path, modifiedMs, size, maxEdge);
-  if (cache.has(key) || inFlight.has(key)) return;
+  if (readyCache.has(key) || failedCache.has(key) || inFlight.has(key)) return;
   inFlight.add(key);
   queue.push({ key, path, maxEdge });
   pumpQueue();

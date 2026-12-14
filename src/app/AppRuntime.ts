@@ -7,6 +7,7 @@ import { OsShell } from "os-shell";
 import { t } from "../i18n";
 import { logInfo, logWarn } from "../logger";
 import { trimSystemIconCache } from "../components/FileEntryIcon";
+import { trimShellThumbnailCache } from "../components/file-list/shellThumbnailCache";
 import { requestSettingsSection } from "../components/settings/settingsShared";
 import {
   applyUpdateNow,
@@ -119,6 +120,7 @@ export function setupAppRuntime(options: {
           !launcherOpen()
         ) {
           trimSystemIconCache();
+          trimShellThumbnailCache();
           try {
             DiskTree.pruneIdleScans(1800);
             OsShell.trimMemory();
