@@ -6,12 +6,12 @@ import { t } from "../../i18n";
 import {
   activeSmartConditions,
   closeAllSmartTabs,
-  deleteSmartCollection,
   duplicateSmartCollection,
   formatSmartConditionSummary,
   openCreateSmartCollectionDialog,
   openEditSmartCollectionDialog,
   openSmartRulesTransferDialog,
+  requestDeleteSmartCollection,
   setSmartCollectionsDefaultRecursive,
   setSmartCollectionsEnabled,
   setSmartCollectionsMaxDepth,
@@ -180,7 +180,7 @@ export function SettingsSmartSection(props: { showCard: ShowCardFn }) {
                               size="xs"
                               tooltip={t("common.delete")}
                               accessibilityLabel={t("common.delete")}
-                              onPress={() => deleteSmartCollection(col().id)}
+                              onPress={() => requestDeleteSmartCollection(col().id)}
                             />
                           </View>
                         </View>

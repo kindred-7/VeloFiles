@@ -439,6 +439,7 @@ const _collections = signal<SmartCollection[]>(buildDefaultSmartCollections());
 const _collectionsVersion = signal(0);
 const _queryMetaMap = signal<Record<string, SmartQueryMeta>>({});
 const _dialogState = signal<SmartCollectionDialogState>(null);
+const _pendingDeleteId = signal<string | null>(null);
 
 function persistCollections(list: SmartCollection[]) {
   void Storage.setItem(SMART_STORAGE_KEY, JSON.stringify(list)).catch(() => {});
@@ -520,6 +521,20 @@ export function openEditSmartCollectionDialog(collectionId: string) {
 
 export function closeSmartCollectionDialog() {
   _dialogState.set(null);
+}
+
+export const pendingDeleteSmartCollection = () => {
+  const id = _pendingDeleteId();
+  return id ? getSmartCollection(id) ?? null : null;
+};
+
+export function requestDeleteSmartCollection(id: string) {
+  if (!getSmartCollection(id)) return;
+  _pendingDeleteId.set(id);
+}
+
+export function cancelDeleteSmartCollection() {
+  _pendingDeleteId.set(null);
 }
 
 export function validateSmartCollectionDraft(draft: SmartCollectionDraft): string | null {

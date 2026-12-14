@@ -4,14 +4,13 @@ import { Button as BaseButton } from "nsh/base";
 import { t } from "../../i18n";
 import {
   currentPath,
-  deleteSmartCollection,
   duplicateSmartCollection,
   formatSmartCollectionSummary,
-  HOME_VIEW_PATH,
   navigate,
   openEditSmartCollectionDialog,
   openExplorerWindow,
   openNewTab,
+  requestDeleteSmartCollection,
   resetDefaultSmartCollections,
   smartCollectionDisplayName,
   smartCollections,
@@ -123,11 +122,7 @@ export function SidebarSmartList() {
                   label={t("common.delete")}
                   icon="trash-2"
                   destructive
-                  onSelect={() => {
-                    const wasActive = currentPath() === targetPath();
-                    deleteSmartCollection(col().id);
-                    if (wasActive) navigate(HOME_VIEW_PATH);
-                  }}
+                  onSelect={() => requestDeleteSmartCollection(col().id)}
                 />
               </ContextMenu>
             );

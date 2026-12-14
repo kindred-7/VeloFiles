@@ -13,14 +13,19 @@ import { folderTitleFromPath } from "../format";
 import { t } from "../i18n";
 import {
   addSmartQuickFolder,
+  cancelDeleteSmartCollection,
   closeSmartCollectionDialog,
   createDefaultCondition,
   createSmartCollection,
+  currentPath,
   defaultOpForField,
+  deleteSmartCollection,
   getSmartCollection,
+  HOME_VIEW_PATH,
   navigate,
   nextConditionId,
   normalizeSmartCategory,
+  pendingDeleteSmartCollection,
   removeSmartQuickFolder,
   SMART_COLLECTION_ICONS,
   smartCollectionDialog,
@@ -317,7 +322,18 @@ export function SmartCollectionDialog() {
     }
   };
 
+  const confirmDeleteCollection = () => {
+    const col = pendingDeleteSmartCollection();
+    if (!col) return;
+    const targetPath = smartViewPath(col.id);
+    const wasActive = currentPath() === targetPath;
+    cancelDeleteSmartCollection();
+    deleteSmartCollection(col.id);
+    if (wasActive) navigate(HOME_VIEW_PATH);
+  };
+
   return (
+    <>
     <Dialog
       open={Boolean(smartCollectionDialog())}
       onOpenChange={(open) => {
@@ -979,5 +995,40 @@ export function SmartCollectionDialog() {
         </If>
       </Scroll>
     </Dialog>
+
+    <Dialog
+      open={Boolean(pendingDeleteSmartCollection())}
+      onOpenChange={(open) => {
+        if (!open) cancelDeleteSmartCollection();
+      }}
+      title={t("smartCollections.deleteConfirmTitle")}
+      description={
+        pendingDeleteSmartCollection()
+          ? t("smartCollections.deleteConfirmDesc", {
+              name: smartCollectionDisplayName(pendingDeleteSmartCollection()!),
+            })
+          : ""
+      }
+      class="w-[420px]"
+      testID="smart-delete-confirm-dialog"
+      footer={
+        <>
+          <Button
+            label={t("common.cancel")}
+            variant="ghost"
+            size="sm"
+            onPress={cancelDeleteSmartCollection}
+          />
+          <Button
+            testID="smart-delete-confirm-btn"
+            label={t("common.delete")}
+            variant="danger"
+            size="sm"
+            onPress={confirmDeleteCollection}
+          />
+        </>
+      }
+    />
+    </>
   );
 }

@@ -1577,6 +1577,8 @@
     "editRules": "Edit rules…",
     "duplicate": "Duplicate",
     "copySuffix": "Copy",
+    "deleteConfirmTitle": "Delete Smart Collection",
+    "deleteConfirmDesc": "Delete “%{name}”? This only removes the collection rule and will not delete any files on disk.",
     "resetDefaults": "Restore defaults",
     "sidebarEmpty": "No smart collections yet.",
     "allItems": "All files & folders",
@@ -1696,6 +1698,8 @@
   "tidyRules": {
     "newRule": "New Tidy Rule",
     "editRule": "Edit rule",
+    "deleteConfirmTitle": "Delete Tidy Rule",
+    "deleteConfirmDesc": "Delete tidy rule “%{name}”? Files already organized will not be affected.",
     "resetDefaults": "Restore default rules",
     "previewPlan": "Preview plan",
     "tidyNow": "Tidy now",

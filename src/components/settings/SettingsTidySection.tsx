@@ -5,12 +5,12 @@ import { folderTitleFromPath, formatDate } from "../../format";
 import { t } from "../../i18n";
 import {
   clearTidyAuditLog,
-  deleteTidyRule,
   formatTidyActionSummary,
   openCreateTidyRuleDialog,
   openEditTidyRuleDialog,
   openSmartRulesTransferDialog,
   openTidyDryRunForRule,
+  requestDeleteTidyRule,
   rollbackTidyAuditEntry,
   setTidyAutoWatchDebounceSec,
   setTidyAutoWatchEnabled,
@@ -227,11 +227,12 @@ export function SettingsTidySection(props: { showCard: ShowCardFn }) {
                             onPress={() => openEditTidyRuleDialog(rule().id)}
                           />
                           <IconButton
+                            testID={`settings-tidy-del-${rule().id}`}
                             icon="trash-2"
                             size="xs"
                             tooltip={t("common.delete")}
                             accessibilityLabel={t("common.delete")}
-                            onPress={() => deleteTidyRule(rule().id)}
+                            onPress={() => requestDeleteTidyRule(rule().id)}
                           />
                         </View>
                       </View>

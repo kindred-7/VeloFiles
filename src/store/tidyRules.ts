@@ -505,6 +505,7 @@ const _tidyRules = signal<TidyRule[]>(buildDefaultTidyRules());
 const _tidyRulesVersion = signal(0);
 const _dryRunDialog = signal<TidyDryRunDialogState>(null);
 const _ruleDialog = signal<TidyRuleDialogState>(null);
+const _pendingDeleteRuleId = signal<string | null>(null);
 const _auditLog = signal<TidyRunLogEntry[]>([]);
 const _transferDialog = signal<SmartRulesTransferDialogState>(null);
 
@@ -571,6 +572,20 @@ export function openSmartRulesTransferDialog(
 
 export function closeSmartRulesTransferDialog() {
   _transferDialog.set(null);
+}
+
+export const pendingDeleteTidyRule = () => {
+  const id = _pendingDeleteRuleId();
+  return id ? getTidyRule(id) ?? null : null;
+};
+
+export function requestDeleteTidyRule(id: string) {
+  if (!getTidyRule(id)) return;
+  _pendingDeleteRuleId.set(id);
+}
+
+export function cancelDeleteTidyRule() {
+  _pendingDeleteRuleId.set(null);
 }
 
 export function getTidyRule(id: string | null | undefined): TidyRule | undefined {

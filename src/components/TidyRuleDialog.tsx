@@ -15,13 +15,16 @@ import { folderTitleFromPath } from "../format";
 import { t } from "../i18n";
 import {
   addSmartQuickFolder,
+  cancelDeleteTidyRule,
   closeTidyRuleDialog,
   createDefaultCondition,
   createTidyRule,
   defaultOpForField,
+  deleteTidyRule,
   getTidyRule,
   normalizePathKey,
   normalizeSmartCategory,
+  pendingDeleteTidyRule,
   removeSmartQuickFolder,
   resolveTidyDestDir,
   resolveTidyRenameTarget,
@@ -444,7 +447,15 @@ export function TidyRuleDialog() {
     closeTidyRuleDialog();
   };
 
+  const confirmDeleteRule = () => {
+    const rule = pendingDeleteTidyRule();
+    if (!rule) return;
+    cancelDeleteTidyRule();
+    deleteTidyRule(rule.id);
+  };
+
   return (
+    <>
     <Dialog
       open={Boolean(tidyRuleDialog())}
       onOpenChange={(open) => {
@@ -1284,5 +1295,40 @@ export function TidyRuleDialog() {
         </If>
       </Scroll>
     </Dialog>
+
+    <Dialog
+      open={Boolean(pendingDeleteTidyRule())}
+      onOpenChange={(open) => {
+        if (!open) cancelDeleteTidyRule();
+      }}
+      title={t("tidyRules.deleteConfirmTitle")}
+      description={
+        pendingDeleteTidyRule()
+          ? t("tidyRules.deleteConfirmDesc", {
+              name: tidyRuleDisplayName(pendingDeleteTidyRule()!),
+            })
+          : ""
+      }
+      class="w-[420px]"
+      testID="tidy-delete-confirm-dialog"
+      footer={
+        <>
+          <Button
+            label={t("common.cancel")}
+            variant="ghost"
+            size="sm"
+            onPress={cancelDeleteTidyRule}
+          />
+          <Button
+            testID="tidy-delete-confirm-btn"
+            label={t("common.delete")}
+            variant="danger"
+            size="sm"
+            onPress={confirmDeleteRule}
+          />
+        </>
+      }
+    />
+    </>
   );
 }

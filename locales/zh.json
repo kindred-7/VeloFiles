@@ -1577,6 +1577,8 @@
     "editRules": "编辑规则…",
     "duplicate": "创建副本",
     "copySuffix": "副本",
+    "deleteConfirmTitle": "删除智能合集",
+    "deleteConfirmDesc": "确定要删除“%{name}”吗？此操作仅移除该合集规则，不会删除磁盘上的任何文件。",
     "resetDefaults": "恢复默认预设",
     "sidebarEmpty": "暂无智能合集。",
     "allItems": "全部文件与文件夹",
@@ -1696,6 +1698,8 @@
   "tidyRules": {
     "newRule": "新建整理规则",
     "editRule": "编辑规则",
+    "deleteConfirmTitle": "删除整理规则",
+    "deleteConfirmDesc": "确定要删除整理规则“%{name}”吗？此操作仅移除该规则，不会影响已整理过的文件。",
     "resetDefaults": "恢复默认规则",
     "previewPlan": "预览方案",
     "tidyNow": "一键整理",
