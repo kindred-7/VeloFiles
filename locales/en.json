@@ -1082,9 +1082,9 @@
     },
     "pinnedMenu": {
       "title": "Pinned context menu items",
-      "desc": "Drag items to customize the order of third-party extensions pinned from More options ▸.",
+      "desc": "Pin frequently used items from “More options” to the top-level right-click menu, and drag to reorder them.",
       "clearAllA11y": "Clear all pinned context menu items",
-      "empty": "No pinned extensions yet. Open More options ▸ in any right-click menu and click the pin icon beside an item.",
+      "empty": "No pinned items yet. Right-click a file, open “More options”, and click the pin icon beside an item.",
       "dragA11y": "Drag to reorder %{label}",
       "submenu": "Submenu",
       "unpin": "Unpin",

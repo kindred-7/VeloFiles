@@ -1,5 +1,5 @@
 // Draggable Favorites and File Tags tabbed section in the Sidebar.
-import { batch, cleanup, effect, signal, View } from "nsh";
+import { batch, cleanup, effect, Scroll, signal, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { quickAccessIcon } from "../../format";
 import { localizedQuickAccessLabel, localizedTagLabel, t } from "../../i18n";
@@ -366,12 +366,13 @@ export function SidebarFavoritesSection(props: {
           </View>
         </If>
         <If when={props.favoritesOpen()}>
-          <If when={activeFavTab() === "smart"}>
-            <SidebarSmartList />
-          </If>
-          <If when={activeFavTab() !== "smart"}>
-            <If
-              when={activeFavTab() === "tags"}
+          <Scroll class="max-h-[240px]">
+            <If when={activeFavTab() === "smart"}>
+              <SidebarSmartList />
+            </If>
+            <If when={activeFavTab() !== "smart"}>
+              <If
+                when={activeFavTab() === "tags"}
             else={
               <If
                 when={customFavorites().length > 0}
@@ -612,6 +613,7 @@ export function SidebarFavoritesSection(props: {
             </View>
           </If>
           </If>
+          </Scroll>
         </If>
       </View>
       <Separator class="my-0" />
