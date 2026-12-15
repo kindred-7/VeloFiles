@@ -8,6 +8,7 @@ import {
   createSmartCollection,
   createTidyRule,
   detectTidyRuleCycle,
+  dismissNotice,
   executeTidyPlan,
   exportSmartRulesJson,
   flushAutoWatchFolderNow,
@@ -23,11 +24,13 @@ import {
   setSmartCollectionsEnabled,
   setSmartCollectionsForTest,
   setTidyAutoWatchEnabled,
+  setTidyAutoWatchNotify,
   setTidyEnabled,
   setTidyRulesForTest,
   smartCollections,
   tidyAuditLog,
   tidyRules,
+  toasts,
   toggleTidyRuleAutoWatch,
   toggleTidyRuleEnabled,
   undoLastAction,
@@ -252,12 +255,16 @@ test("background Auto-Watch respects opt-in gates, writes audit log, and support
     expect((await FileSystem.statEntries([samplePath])).length).toBe(1);
     expect(tidyAuditLog().length).toBe(0);
 
-    // Master Auto-Tidy ON + Auto-Watch ON: flush moves file automatically and logs an "auto" audit entry
+    // Master Auto-Tidy ON + Auto-Watch ON + Notify ON: flush moves file automatically, logs audit, and shows rollback toast
+    while (toasts().length > 0) dismissNotice();
+    setTidyAutoWatchNotify(true);
     setTidyAutoWatchEnabled(true);
     await flushAutoWatchFolderNow(fixture);
     expect((await FileSystem.statEntries([`${fixture}\\Auto3D\\new_model.stl`])).length).toBe(1);
     expect(tidyAuditLog().length).toBe(1);
     expect(tidyAuditLog()[0].trigger).toBe("auto");
+    expect(toasts().length).toBe(1);
+    expect(toasts()[0].action?.label).toBeTruthy();
 
     // One-click audit rollback restores file and removes empty Auto3D folder
     const ok = await rollbackTidyAuditEntry(tidyAuditLog()[0].id);
@@ -265,7 +272,16 @@ test("background Auto-Watch respects opt-in gates, writes audit log, and support
     expect(tidyAuditLog()[0].rolledBack).toBe(true);
     const restored = await FileSystem.statEntries([samplePath, `${fixture}\\Auto3D`]);
     expect(restored.map((r) => r.name)).toEqual(["new_model.stl"]);
+
+    // With Notify OFF: auto-watch still organizes silently without adding a toast
+    while (toasts().length > 0) dismissNotice();
+    setTidyAutoWatchNotify(false);
+    await flushAutoWatchFolderNow(fixture);
+    expect((await FileSystem.statEntries([`${fixture}\\Auto3D\\new_model.stl`])).length).toBe(1);
+    expect(toasts().length).toBe(0);
   } finally {
+    while (toasts().length > 0) dismissNotice();
+    setTidyAutoWatchNotify(true);
     setTidyAutoWatchEnabled(false);
     setTidyEnabled(false);
     setSmartCollectionsEnabled(false);

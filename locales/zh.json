@@ -1382,6 +1382,8 @@
       "autoWatchDebounceLabel": "等待写入完成",
       "secondsOption": "%{secs} 秒",
       "autoWatchSafetyHint": "自动跳过下载中或占用中的文件，整理后可随时撤销。",
+      "autoWatchNotifyLabel": "整理完成后显示通知",
+      "autoWatchNotifyHint": "自动整理后弹出完成提示并支持一键回滚；关闭后静默整理。",
       "auditTitle": "整理执行日志",
       "auditDesc": "记录近期的手动与自动整理批次，支持任意批次一键回滚。",
       "auditEmpty": "暂无整理执行记录。"

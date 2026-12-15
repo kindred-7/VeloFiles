@@ -226,6 +226,7 @@ interface SavedPrefs {
   tidyBannerEnabled?: boolean;
   tidyAutoWatchEnabled?: boolean;
   tidyAutoWatchDebounceSec?: number;
+  tidyAutoWatchNotify?: boolean;
   diskTreeMetric?: DiskTreeMetric | "age";
   diskTreeSort?: DiskTreeSort;
   diskTreeShowHidden?: boolean;
@@ -399,6 +400,7 @@ const _tidyEnabled = signal(false);
 const _tidyBannerEnabled = signal(true);
 const _tidyAutoWatchEnabled = signal(false);
 const _tidyAutoWatchDebounceSec = signal(4);
+const _tidyAutoWatchNotify = signal(true);
 const _diskTreeMetric = signal<DiskTreeMetric>("size");
 const _diskTreeSort = signal<DiskTreeSort>("metric");
 const _diskTreeShowHidden = signal(true);
@@ -638,6 +640,7 @@ function persistPrefs() {
     tidyBannerEnabled: _tidyBannerEnabled(),
     tidyAutoWatchEnabled: _tidyAutoWatchEnabled(),
     tidyAutoWatchDebounceSec: _tidyAutoWatchDebounceSec(),
+    tidyAutoWatchNotify: _tidyAutoWatchNotify(),
     diskTreeMetric: _diskTreeMetric(),
     diskTreeSort: _diskTreeSort(),
     diskTreeShowHidden: _diskTreeShowHidden(),
@@ -910,6 +913,9 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
         _tidyAutoWatchDebounceSec.set(
           Math.max(1, Math.min(30, Math.round(saved.tidyAutoWatchDebounceSec))),
         );
+      }
+      if (typeof saved.tidyAutoWatchNotify === "boolean") {
+        _tidyAutoWatchNotify.set(saved.tidyAutoWatchNotify);
       }
       if (saved.diskTreeMetric === "size" || saved.diskTreeMetric === "files") {
         _diskTreeMetric.set(saved.diskTreeMetric);
@@ -1243,6 +1249,7 @@ export const tidyEnabled = () => _tidyEnabled();
 export const tidyBannerEnabled = () => _tidyBannerEnabled();
 export const tidyAutoWatchEnabled = () => _tidyAutoWatchEnabled();
 export const tidyAutoWatchDebounceSec = () => _tidyAutoWatchDebounceSec();
+export const tidyAutoWatchNotify = () => _tidyAutoWatchNotify();
 export const diskTreeMetric = () => _diskTreeMetric();
 export const diskTreeSort = () => _diskTreeSort();
 export const diskTreeShowHidden = () => _diskTreeShowHidden();
@@ -1738,6 +1745,11 @@ export function setTidyAutoWatchEnabled(enabled: boolean) {
 
 export function setTidyAutoWatchDebounceSec(secs: number) {
   _tidyAutoWatchDebounceSec.set(Math.max(1, Math.min(30, Math.round(secs))));
+  persistPrefs();
+}
+
+export function setTidyAutoWatchNotify(enabled: boolean) {
+  _tidyAutoWatchNotify.set(enabled);
   persistPrefs();
 }
 

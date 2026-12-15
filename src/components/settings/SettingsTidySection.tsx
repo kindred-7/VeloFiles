@@ -14,12 +14,14 @@ import {
   rollbackTidyAuditEntry,
   setTidyAutoWatchDebounceSec,
   setTidyAutoWatchEnabled,
+  setTidyAutoWatchNotify,
   setTidyBannerEnabled,
   setTidyEnabled,
   stopTidyAutoWatch,
   tidyAuditLog,
   tidyAutoWatchDebounceSec,
   tidyAutoWatchEnabled,
+  tidyAutoWatchNotify,
   tidyBannerEnabled,
   tidyEnabled,
   tidyRuleDisplayName,
@@ -114,6 +116,24 @@ export function SettingsTidySection(props: { showCard: ShowCardFn }) {
                 <Text class="text-[11px] text-muted-foreground">
                   {t("settings.smart.autoWatchSafetyHint")}
                 </Text>
+                <View class="flex-row items-center justify-between gap-3 border-t border-border/60 pt-2.5">
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("settings.smart.autoWatchNotifyLabel")}
+                    </Text>
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("settings.smart.autoWatchNotifyHint")}
+                    </Text>
+                  </View>
+                  <Switch
+                    testID="settings-tidy-autowatch-notify-toggle"
+                    checked={tidyAutoWatchNotify()}
+                    onChange={({ checked }) => setTidyAutoWatchNotify(checked)}
+                    accessibilityLabel={t("settings.smart.autoWatchNotifyLabel")}
+                    trackClass="w-9 rounded-full bg-muted p-0.5 checked:bg-primary"
+                    thumbClass="size-3.5 rounded-full bg-card shadow-xs transition-transform checked:translate-x-4"
+                  />
+                </View>
               </View>
             </If>
           </SettingCard>

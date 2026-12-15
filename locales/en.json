@@ -1382,6 +1382,8 @@
       "autoWatchDebounceLabel": "Wait before organizing",
       "secondsOption": "%{secs}s",
       "autoWatchSafetyHint": "Skips active downloads and open files; every run can be undone.",
+      "autoWatchNotifyLabel": "Show notification after auto-organizing",
+      "autoWatchNotifyHint": "Displays a toast with one-click rollback; turn off for silent organizing.",
       "auditTitle": "Tidy execution log",
       "auditDesc": "Recent manual and automatic tidy batches with one-click rollback.",
       "auditEmpty": "No tidy runs recorded yet."

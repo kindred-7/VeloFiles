@@ -21,7 +21,7 @@ import {
 } from "./actionsCore";
 import { pushUndo } from "./actionsHistory";
 import { invalidateFolderSizesForPaths } from "./folderSizes";
-import { smartCollectionsMaxResults } from "./prefs";
+import { smartCollectionsMaxResults, tidyAutoWatchNotify } from "./prefs";
 import {
   activeSmartConditions,
   importSmartCollectionsData,
@@ -1541,7 +1541,7 @@ export async function executeTidyPlan(
       undefined,
       { tone: "warning", action: undoAction, durationMs: 6500 },
     );
-  } else if (appliedCount > 0) {
+  } else if (appliedCount > 0 && (trigger !== "auto" || tidyAutoWatchNotify())) {
     const folderLabel = folderTitleFromPath(plan.folderPath);
     const msg =
       trigger === "auto"
