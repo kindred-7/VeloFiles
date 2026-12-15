@@ -1044,6 +1044,22 @@ export function deleteTidyRule(id: string): boolean {
   return true;
 }
 
+export function reorderTidyRule(id: string, targetIndex: number): void {
+  const cur = _tidyRules();
+  const from = cur.findIndex((r) => r.id === id);
+  if (from < 0 || cur.length <= 1) return;
+  const clamped = Math.max(0, Math.min(cur.length - 1, targetIndex));
+  if (from === clamped) return;
+  const next = [...cur];
+  const [moved] = next.splice(from, 1);
+  next.splice(clamped, 0, moved);
+  batch(() => {
+    _tidyRules.set(next);
+    _tidyRulesVersion.update((v) => v + 1);
+  });
+  persistTidyRules(next);
+}
+
 export function resetDefaultTidyRules(): void {
   const defaults = buildDefaultTidyRules();
   batch(() => {

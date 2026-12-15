@@ -18,6 +18,7 @@ import {
   planFolderTidy,
   previewSmartRulesJson,
   redoLastAction,
+  reorderTidyRule,
   resolveTidyDestDir,
   resolveTidyRenameTarget,
   rollbackTidyAuditEntry,
@@ -670,5 +671,47 @@ test("autoWatchTargets propagates recursive flag only for enabled Auto-Watch rul
     expect(autoWatchTargets()).toEqual([{ path: dirA, recursive: true }]);
   } finally {
     setTidyRulesForTest([]);
+  }
+});
+
+test("reorderTidyRule updates rule priority order and changes first-match winner in planFolderTidy", async () => {
+  const fixture = makeTempFixture("priority");
+  try {
+    FileSystem.writeTextFile(`${fixture}\\spec.pdf`, "pdf");
+    setTidyRulesForTest([]);
+    const r1 = createTidyRule({
+      name: "Rule First",
+      enabled: true,
+      targetFolder: fixture,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all",
+      conditions: [{ id: "p1", field: "extension", op: "in", value: "pdf" }],
+      action: { kind: "move", destTemplate: "BucketA", conflictPolicy: "keepBoth" },
+    });
+    const r2 = createTidyRule({
+      name: "Rule Second",
+      enabled: true,
+      targetFolder: fixture,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all",
+      conditions: [{ id: "p2", field: "extension", op: "in", value: "pdf" }],
+      action: { kind: "move", destTemplate: "BucketB", conflictPolicy: "keepBoth" },
+    });
+
+    const beforePlan = await planFolderTidy(fixture);
+    expect(beforePlan.items[0].ruleId).toBe(r1.id);
+    expect(beforePlan.items[0].destPath).toBe(`${fixture}\\BucketA\\spec.pdf`);
+
+    reorderTidyRule(r2.id, 0);
+    expect(tidyRules().map((r) => r.id)).toEqual([r2.id, r1.id]);
+
+    const afterPlan = await planFolderTidy(fixture);
+    expect(afterPlan.items[0].ruleId).toBe(r2.id);
+    expect(afterPlan.items[0].destPath).toBe(`${fixture}\\BucketB\\spec.pdf`);
+  } finally {
+    setTidyRulesForTest([]);
+    FileSystem.deleteEntries([fixture]);
   }
 });
