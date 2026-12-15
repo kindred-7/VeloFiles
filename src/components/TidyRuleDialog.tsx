@@ -15,6 +15,7 @@ import { folderTitleFromPath } from "../format";
 import { t } from "../i18n";
 import {
   addSmartQuickFolder,
+  addTidyDestQuickFolder,
   cancelDeleteTidyRule,
   closeTidyRuleDialog,
   createDefaultCondition,
@@ -26,12 +27,14 @@ import {
   normalizeSmartCategory,
   pendingDeleteTidyRule,
   removeSmartQuickFolder,
+  removeTidyDestQuickFolder,
   resolveTidyDestDir,
   resolveTidyRenameTarget,
   smartQuickFolders,
   sortConditionsSelectedFirst,
   TAG_COLORS,
   tidyAutoWatchEnabled,
+  tidyDestQuickFolders,
   tidyRuleDialog,
   tidyRuleDisplayName,
   updateTidyRule,
@@ -91,12 +94,128 @@ const CATEGORY_OPTIONS = [
 
 const ACTION_KINDS: readonly TidyActionKind[] = ["move", "tag", "rename", "extract", "trash"];
 const CONFLICT_POLICIES: readonly ConflictPolicy[] = ["keepBoth", "skip", "overwrite"];
-const MOVE_TEMPLATE_PRESETS = [
-  { tpl: "{category}", labelKey: "tidyRules.editor.tplCategory" },
-  { tpl: "{year}-{month}", labelKey: "tidyRules.editor.tplYearMonth" },
-  { tpl: "{category}\\{year}-{month}", labelKey: "tidyRules.editor.tplCategoryYearMonth" },
-  { tpl: "{ext}", labelKey: "tidyRules.editor.tplExt" },
+
+type MoveSubfolderMode = "none" | "custom" | "date" | "ext";
+type MoveDateSource = "now" | "modified";
+type MoveDateFormat = "ym" | "ymd";
+
+const MOVE_SUBFOLDER_OPTIONS = [
+  { id: "none", labelKey: "tidyRules.editor.subModeNone", requireBase: true },
+  { id: "custom", labelKey: "tidyRules.editor.subModeCustom", requireBase: false },
+  { id: "date", labelKey: "tidyRules.editor.subModeDate", requireBase: false },
+  { id: "ext", labelKey: "tidyRules.editor.tplExt", requireBase: false },
 ] as const;
+
+const DYNAMIC_SUBFOLDER_SUFFIXES: readonly {
+  mode: MoveSubfolderMode;
+  token: string;
+  dateSource?: MoveDateSource;
+  dateFormat?: MoveDateFormat;
+}[] = [
+  { mode: "date", token: "{nowYear}-{nowMonth}-{nowDay}", dateSource: "now", dateFormat: "ymd" },
+  { mode: "date", token: "{nowYear}-{nowMonth}", dateSource: "now", dateFormat: "ym" },
+  { mode: "date", token: "{year}-{month}-{day}", dateSource: "modified", dateFormat: "ymd" },
+  { mode: "date", token: "{year}-{month}", dateSource: "modified", dateFormat: "ym" },
+  { mode: "ext", token: "{ext}" },
+];
+
+function isAbsoluteDestPath(p: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("\\\\");
+}
+
+function parseMoveDestTemplate(raw: string): {
+  baseDir: string;
+  subMode: MoveSubfolderMode;
+  dateSource: MoveDateSource;
+  dateFormat: MoveDateFormat;
+  customSubfolder: string;
+} {
+  const s = raw.trim().replace(/\//g, "\\").replace(/\\+$/, "");
+  if (!s) {
+    return {
+      baseDir: "",
+      subMode: "custom",
+      dateSource: "now",
+      dateFormat: "ym",
+      customSubfolder: "",
+    };
+  }
+  for (const spec of DYNAMIC_SUBFOLDER_SUFFIXES) {
+    const dateSource = spec.dateSource ?? "now";
+    const dateFormat = spec.dateFormat ?? "ym";
+    if (s === spec.token) {
+      return { baseDir: "", subMode: spec.mode, dateSource, dateFormat, customSubfolder: "" };
+    }
+    const suffix = `\\${spec.token}`;
+    if (s.endsWith(suffix)) {
+      const prefix = s.slice(0, -suffix.length);
+      if (isAbsoluteDestPath(prefix)) {
+        return {
+          baseDir: prefix,
+          subMode: spec.mode,
+          dateSource,
+          dateFormat,
+          customSubfolder: "",
+        };
+      }
+      return {
+        baseDir: "",
+        subMode: "custom",
+        dateSource: "now",
+        dateFormat: "ym",
+        customSubfolder: s,
+      };
+    }
+  }
+  if (isAbsoluteDestPath(s)) {
+    return {
+      baseDir: s,
+      subMode: "none",
+      dateSource: "now",
+      dateFormat: "ym",
+      customSubfolder: "",
+    };
+  }
+  return {
+    baseDir: "",
+    subMode: "custom",
+    dateSource: "now",
+    dateFormat: "ym",
+    customSubfolder: s,
+  };
+}
+
+function composeMoveDestTemplate(
+  baseDir: string,
+  subMode: MoveSubfolderMode,
+  dateSource: MoveDateSource,
+  dateFormat: MoveDateFormat,
+  customSubfolder: string,
+): string {
+  const base = baseDir.trim().replace(/\//g, "\\").replace(/\\+$/, "");
+  let sub = "";
+  switch (subMode) {
+    case "none":
+      sub = "";
+      break;
+    case "date":
+      if (dateSource === "now") {
+        sub = dateFormat === "ymd" ? "{nowYear}-{nowMonth}-{nowDay}" : "{nowYear}-{nowMonth}";
+      } else {
+        sub = dateFormat === "ymd" ? "{year}-{month}-{day}" : "{year}-{month}";
+      }
+      break;
+    case "ext":
+      sub = "{ext}";
+      break;
+    case "custom":
+      sub = customSubfolder.trim().replace(/\//g, "\\").replace(/^\\+|\\+$/g, "");
+      break;
+  }
+  if (base && sub) return `${base}\\${sub}`;
+  if (base) return base;
+  return sub;
+}
 const RENAME_TEMPLATE_PRESETS = [
   { tpl: "{year}-{month}_{name}", labelKey: "tidyRules.editor.tplRenameYearMonth" },
   { tpl: "{year}-{month}-{day}_{name}", labelKey: "tidyRules.editor.tplRenameDate" },
@@ -115,7 +234,7 @@ function sampleDocumentEntry(): FileEntry {
     isDir: false,
     isHidden: false,
     size: 2048,
-    modifiedMs: Date.now(),
+    modifiedMs: Date.now() - 45 * 86_400_000,
     extension: "pdf",
     kind: "document",
   };
@@ -182,7 +301,11 @@ export function TidyRuleDialog() {
   const selectConditions = signal(false);
   const conditions = signal<SmartCondition[]>([]);
   const actionKind = signal<TidyActionKind>("move");
-  const destTemplate = signal("{category}");
+  const moveBaseDir = signal("");
+  const moveSubMode = signal<MoveSubfolderMode>("custom");
+  const moveDateSource = signal<MoveDateSource>("now");
+  const moveDateFormat = signal<MoveDateFormat>("ym");
+  const moveCustomSubfolder = signal("");
   const conflictPolicy = signal<ConflictPolicy>("keepBoth");
   const tagColor = signal<TagColor>("blue");
   const renameTemplate = signal("{year}-{month}_{name}");
@@ -203,6 +326,9 @@ export function TidyRuleDialog() {
       .filter((p) => !builtinKeys.has(normalizePathKey(p)))
       .map((path) => ({ path, label: folderTitleFromPath(path) || path }));
   };
+
+  const customDestQuickFolders = () =>
+    tidyDestQuickFolders().map((path) => ({ path, label: folderTitleFromPath(path) || path }));
 
   const pickCustomQuickFolder = async () => {
     if (pickingFolder()) return;
@@ -251,7 +377,12 @@ export function TidyRuleDialog() {
       conditions.set(existing.selectConditions ? sortConditionsSelectedFirst(loaded) : loaded);
       actionKind.set(existing.action.kind);
       if (existing.action.kind === "move") {
-        destTemplate.set(existing.action.destTemplate);
+        const parsed = parseMoveDestTemplate(existing.action.destTemplate);
+        moveBaseDir.set(parsed.baseDir);
+        moveSubMode.set(parsed.subMode);
+        moveDateSource.set(parsed.dateSource);
+        moveDateFormat.set(parsed.dateFormat);
+        moveCustomSubfolder.set(parsed.customSubfolder);
         conflictPolicy.set(existing.action.conflictPolicy);
       } else if (existing.action.kind === "tag") {
         tagColor.set(existing.action.color);
@@ -276,7 +407,11 @@ export function TidyRuleDialog() {
       selectConditions.set(false);
       conditions.set([createDefaultCondition("extension")]);
       actionKind.set("move");
-      destTemplate.set("{category}");
+      moveBaseDir.set("");
+      moveSubMode.set("custom");
+      moveDateSource.set("now");
+      moveDateFormat.set("ym");
+      moveCustomSubfolder.set("");
       conflictPolicy.set("keepBoth");
       tagColor.set("blue");
       renameTemplate.set("{year}-{month}_{name}");
@@ -307,16 +442,24 @@ export function TidyRuleDialog() {
     }
   };
 
+  const updateMoveBaseDir = (val: string) => {
+    moveBaseDir.set(val);
+    if (!val.trim() && moveSubMode() === "none") {
+      moveSubMode.set("custom");
+    }
+    if (error()) error.set(null);
+  };
+
   const pickDestFolder = async () => {
     if (pickingFolder()) return;
     pickingFolder.set(true);
     try {
       const picked = await OsShell.pickFolder(
-        targetFolder().trim() || FileSystem.homeDir(),
+        moveBaseDir().trim() || targetFolder().trim() || FileSystem.homeDir(),
         t("tidyRules.editor.pickDestFolderTitle"),
       );
       if (picked) {
-        destTemplate.set(picked);
+        moveBaseDir.set(picked);
         if (error()) error.set(null);
       }
     } catch (err) {
@@ -326,10 +469,54 @@ export function TidyRuleDialog() {
     }
   };
 
+  const pickCustomDestQuickFolder = async () => {
+    if (pickingFolder()) return;
+    pickingFolder.set(true);
+    try {
+      const picked = await OsShell.pickFolder(
+        moveBaseDir().trim() || targetFolder().trim() || FileSystem.homeDir(),
+        t("smartCollections.editor.pickQuickFolderTitle"),
+      );
+      if (picked) {
+        addTidyDestQuickFolder(picked);
+        updateMoveBaseDir(picked);
+      }
+    } catch (err) {
+      error.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      pickingFolder.set(false);
+    }
+  };
+
+  const composedMoveDestTemplate = () =>
+    composeMoveDestTemplate(
+      moveBaseDir(),
+      moveSubMode(),
+      moveDateSource(),
+      moveDateFormat(),
+      moveCustomSubfolder(),
+    );
+
+  const moveSubModeHintText = () => {
+    const mode = moveSubMode();
+    if (mode === "date") {
+      if (moveDateSource() === "now") {
+        return moveDateFormat() === "ymd"
+          ? t("tidyRules.editor.subModeHint.dateNowYmd")
+          : t("tidyRules.editor.subModeHint.dateNowYm");
+      }
+      return moveDateFormat() === "ymd"
+        ? t("tidyRules.editor.subModeHint.dateModYmd")
+        : t("tidyRules.editor.subModeHint.dateModYm");
+    }
+    return t(`tidyRules.editor.subModeHint.${mode}`);
+  };
+
   const movePreviewText = () => {
     const sample = sampleDocumentEntry();
     const base = targetFolder().trim() || FileSystem.homeDir();
-    const dir = resolveTidyDestDir(destTemplate() || "{category}", sample, base);
+    const tpl = composedMoveDestTemplate();
+    const dir = tpl ? resolveTidyDestDir(tpl, sample, base) : base;
     return `${sample.name} → ${formatPreviewDest(dir, base, sample.name)}`;
   };
 
@@ -401,7 +588,7 @@ export function TidyRuleDialog() {
       case "move":
         return {
           kind: "move",
-          destTemplate: destTemplate().trim(),
+          destTemplate: composedMoveDestTemplate(),
           conflictPolicy: conflictPolicy(),
         };
       case "tag":
@@ -1023,74 +1210,265 @@ export function TidyRuleDialog() {
           </View>
 
           <If when={actionKind() === "move"}>
-            <View class="gap-2">
-              <View class="gap-0.5">
+            <View class="gap-2.5">
+              {/* 1. Destination base folder (optional: empty = organize inside current folder) */}
+              <View class="gap-1">
                 <Text class="text-xs font-medium text-foreground">
-                  {t("tidyRules.editor.destTemplateLabel")}
+                  {t("tidyRules.editor.destBaseLabel")}
                 </Text>
-                <Text class="text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.destTemplateHint")}
-                </Text>
+                <View class="flex-row items-center gap-2">
+                  <Input
+                    testID="tidy-action-dest-input"
+                    value={moveBaseDir()}
+                    onChange={updateMoveBaseDir}
+                    placeholder={t("tidyRules.editor.destBasePlaceholder")}
+                    accessibilityLabel={t("tidyRules.editor.destBaseLabel")}
+                    class="h-8 flex-1 text-xs"
+                  />
+                  <If when={moveBaseDir().trim().length > 0}>
+                    <IconButton
+                      icon="x"
+                      size="xs"
+                      tooltip={t("tidyRules.editor.useCurrentFolder")}
+                      accessibilityLabel={t("tidyRules.editor.useCurrentFolder")}
+                      onPress={() => updateMoveBaseDir("")}
+                    />
+                  </If>
+                  <Button
+                    label={t("tidyRules.editor.browse")}
+                    icon="folder-open"
+                    variant="outline"
+                    size="xs"
+                    disabled={pickingFolder()}
+                    onPress={() => void pickDestFolder()}
+                  />
+                </View>
+                <View class="flex-row flex-wrap items-center gap-1.5 pt-0.5">
+                  <Text class="text-[11px] text-muted-foreground">
+                    {t("smartCollections.editor.savedQuickAdd")}:
+                  </Text>
+                  <Each of={customDestQuickFolders()} key={(q) => q.path}>
+                    {(q) => (
+                      <View class="h-6 flex-row items-center rounded-full border border-border bg-card pl-2 pr-1">
+                        <BaseButton
+                          tooltip={<TooltipBubble label={q().path} />}
+                          accessibilityLabel={q().label}
+                          onPress={() => updateMoveBaseDir(q().path)}
+                          class={`h-full flex-row items-center gap-1 pr-1 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                        >
+                          <Text class="max-w-[120px] truncate text-[11px] text-foreground">
+                            {q().label}
+                          </Text>
+                        </BaseButton>
+                        <BaseButton
+                          tooltip={
+                            <TooltipBubble
+                              label={t("smartCollections.editor.removeQuickFolder", {
+                                name: q().label,
+                              })}
+                            />
+                          }
+                          accessibilityLabel={t("smartCollections.editor.removeQuickFolder", {
+                            name: q().label,
+                          })}
+                          onPress={() => removeTidyDestQuickFolder(q().path)}
+                          class={`size-4 items-center justify-center rounded-full hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                        >
+                          <Icon name="x" size={9} tone="muted" />
+                        </BaseButton>
+                      </View>
+                    )}
+                  </Each>
+                  <BaseButton
+                    testID="tidy-dest-quick-add-custom-btn"
+                    disabled={pickingFolder()}
+                    accessibilityLabel={t("smartCollections.editor.pickQuickFolderTitle")}
+                    onPress={() => void pickCustomDestQuickFolder()}
+                    class={`h-6 flex-row items-center gap-1 rounded-full border border-dashed border-border bg-transparent px-2 hover:border-primary/60 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                  >
+                    <Icon name="folder-plus" size={10} tone="muted" />
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("smartCollections.editor.addQuickFolder")}
+                    </Text>
+                  </BaseButton>
+                </View>
               </View>
-              <View class="flex-row items-center gap-2">
-                <Input
-                  testID="tidy-action-dest-input"
-                  value={destTemplate()}
-                  onChange={(val) => destTemplate.set(val)}
-                  placeholder={t("tidyRules.editor.destTemplatePlaceholder")}
-                  accessibilityLabel={t("tidyRules.editor.destTemplateLabel")}
-                  class="h-8 flex-1 text-xs"
-                />
-                <Button
-                  label={t("tidyRules.editor.browse")}
-                  icon="folder-open"
-                  variant="outline"
-                  size="xs"
-                  disabled={pickingFolder()}
-                  onPress={() => void pickDestFolder()}
-                />
-              </View>
-              <View class="flex-row flex-wrap items-center gap-1.5">
-                <Text class="text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.templatesLabel")}:
+
+              {/* 2. Subfolder grouping mode (plain-language choices, no template syntax exposed) */}
+              <View class="gap-1.5">
+                <Text class="text-xs font-medium text-foreground">
+                  {t("tidyRules.editor.subfolderModeLabel")}
                 </Text>
-                <Each of={MOVE_TEMPLATE_PRESETS} key={(p) => p.tpl}>
-                  {(preset) => {
-                    const active = () => destTemplate().trim() === preset().tpl;
-                    return (
+                <View class="flex-row flex-wrap items-center gap-1.5">
+                  <Each of={MOVE_SUBFOLDER_OPTIONS} key={(opt) => opt.id}>
+                    {(opt) => {
+                      const visible = () => !opt().requireBase || moveBaseDir().trim().length > 0;
+                      const active = () => moveSubMode() === opt().id;
+                      return (
+                        <If when={visible()}>
+                          <BaseButton
+                            testID={`tidy-submode-${opt().id}`}
+                            selected={active()}
+                            accessibilityLabel={t(opt().labelKey)}
+                            onPress={() => {
+                              moveSubMode.set(opt().id);
+                              if (error()) error.set(null);
+                            }}
+                            class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
+                              active()
+                                ? "border-primary bg-accent"
+                                : "border-border bg-card hover:bg-muted"
+                            } ${MOTION_CLASSES.hoverWash}`}
+                          >
+                            <Text
+                              class={`text-[11px] ${
+                                active()
+                                  ? "font-medium text-foreground"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {t(opt().labelKey)}
+                            </Text>
+                          </BaseButton>
+                        </If>
+                      );
+                    }}
+                  </Each>
+                </View>
+
+                <If when={moveSubMode() === "date"}>
+                  <View class="flex-row flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
+                    <View class="flex-row items-center gap-1.5">
+                      <Text class="text-[11px] text-muted-foreground">
+                        {t("tidyRules.editor.dateSourceLabel")}:
+                      </Text>
                       <BaseButton
-                        selected={active()}
-                        accessibilityLabel={t(preset().labelKey)}
-                        tooltip={<TooltipBubble label={preset().tpl} />}
-                        onPress={() => destTemplate.set(preset().tpl)}
-                        class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
-                          active()
+                        testID="tidy-date-src-now"
+                        selected={moveDateSource() === "now"}
+                        accessibilityLabel={t("tidyRules.editor.dateSourceNow")}
+                        onPress={() => moveDateSource.set("now")}
+                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                          moveDateSource() === "now"
                             ? "border-primary bg-accent"
                             : "border-border bg-card hover:bg-muted"
                         } ${MOTION_CLASSES.hoverWash}`}
                       >
                         <Text
                           class={`text-[11px] ${
-                            active() ? "font-medium text-foreground" : "text-muted-foreground"
+                            moveDateSource() === "now"
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
                           }`}
                         >
-                          {t(preset().labelKey)}
+                          {t("tidyRules.editor.dateSourceNow")}
                         </Text>
                       </BaseButton>
-                    );
-                  }}
-                </Each>
+                      <BaseButton
+                        testID="tidy-date-src-modified"
+                        selected={moveDateSource() === "modified"}
+                        accessibilityLabel={t("tidyRules.editor.dateSourceModified")}
+                        onPress={() => moveDateSource.set("modified")}
+                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                          moveDateSource() === "modified"
+                            ? "border-primary bg-accent"
+                            : "border-border bg-card hover:bg-muted"
+                        } ${MOTION_CLASSES.hoverWash}`}
+                      >
+                        <Text
+                          class={`text-[11px] ${
+                            moveDateSource() === "modified"
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {t("tidyRules.editor.dateSourceModified")}
+                        </Text>
+                      </BaseButton>
+                    </View>
+
+                    <View class="flex-row items-center gap-1.5">
+                      <Text class="text-[11px] text-muted-foreground">
+                        {t("tidyRules.editor.dateFormatLabel")}:
+                      </Text>
+                      <BaseButton
+                        testID="tidy-date-fmt-ym"
+                        selected={moveDateFormat() === "ym"}
+                        accessibilityLabel={t("tidyRules.editor.dateFormatYm")}
+                        onPress={() => moveDateFormat.set("ym")}
+                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                          moveDateFormat() === "ym"
+                            ? "border-primary bg-accent"
+                            : "border-border bg-card hover:bg-muted"
+                        } ${MOTION_CLASSES.hoverWash}`}
+                      >
+                        <Text
+                          class={`text-[11px] ${
+                            moveDateFormat() === "ym"
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {t("tidyRules.editor.dateFormatYm")}
+                        </Text>
+                      </BaseButton>
+                      <BaseButton
+                        testID="tidy-date-fmt-ymd"
+                        selected={moveDateFormat() === "ymd"}
+                        accessibilityLabel={t("tidyRules.editor.dateFormatYmd")}
+                        onPress={() => moveDateFormat.set("ymd")}
+                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                          moveDateFormat() === "ymd"
+                            ? "border-primary bg-accent"
+                            : "border-border bg-card hover:bg-muted"
+                        } ${MOTION_CLASSES.hoverWash}`}
+                      >
+                        <Text
+                          class={`text-[11px] ${
+                            moveDateFormat() === "ymd"
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {t("tidyRules.editor.dateFormatYmd")}
+                        </Text>
+                      </BaseButton>
+                    </View>
+                  </View>
+                </If>
+
+                <If when={moveSubMode() === "custom"}>
+                  <Input
+                    testID="tidy-action-custom-subfolder-input"
+                    value={moveCustomSubfolder()}
+                    onChange={(val) => {
+                      moveCustomSubfolder.set(val);
+                      if (error()) error.set(null);
+                    }}
+                    placeholder={t("tidyRules.editor.customSubfolderPlaceholder")}
+                    accessibilityLabel={t("tidyRules.editor.subModeCustom")}
+                    class="h-8 text-xs"
+                  />
+                </If>
               </View>
-              <View class="flex-row items-center gap-1.5 rounded-(--radius) bg-muted/60 px-2.5 py-1.5">
-                <Icon name="eye" size={12} tone="primary" class="shrink-0" />
-                <Text class="shrink-0 text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.previewExample")}:
+
+              {/* 3. Plain-language mode explanation + live example preview */}
+              <View class="gap-1 rounded-(--radius) bg-muted/60 px-2.5 py-2">
+                <Text class="text-[11px] text-muted-foreground">
+                  {moveSubModeHintText()}
                 </Text>
-                <TruncatedText
-                  text={movePreviewText()}
-                  class="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground"
-                />
+                <View class="flex-row items-center gap-1.5">
+                  <Icon name="eye" size={12} tone="primary" class="shrink-0" />
+                  <Text class="shrink-0 text-[11px] text-muted-foreground">
+                    {t("tidyRules.editor.previewExample")}:
+                  </Text>
+                  <TruncatedText
+                    text={movePreviewText()}
+                    class="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground"
+                  />
+                </View>
               </View>
+
+              {/* 4. Conflict policy */}
               <View class="flex-row items-center gap-2 pt-0.5">
                 <Text class="text-[11px] text-muted-foreground">
                   {t("tidyRules.editor.conflictLabel")}:

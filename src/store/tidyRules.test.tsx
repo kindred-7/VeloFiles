@@ -52,6 +52,16 @@ test("template resolvers expand date/category/ext/name tokens and skip temp down
   expect(resolveTidyDestDir("{category}\\{year}-{month}", sample, "C:\\Downloads")).toBe(
     "C:\\Downloads\\Documents\\2026-12",
   );
+  const now = new Date();
+  const nowYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const nowYmd = `${nowYm}-${String(now.getDate()).padStart(2, "0")}`;
+  const oldSample: FileEntry = { ...sample, modifiedMs: Date.UTC(2020, 0, 5, 12, 0, 0) };
+  expect(resolveTidyDestDir("{nowYear}-{nowMonth}", oldSample, "C:\\Downloads")).toBe(
+    `C:\\Downloads\\${nowYm}`,
+  );
+  expect(resolveTidyDestDir("D:\\Archive\\{nowYear}-{nowMonth}-{nowDay}", oldSample, "C:\\Downloads")).toBe(
+    `D:\\Archive\\${nowYmd}`,
+  );
   expect(resolveTidyRenameTarget("{year}-{month}_{name}", sample)).toBe("2026-12_invoice.pdf");
 
   const tempEntry: FileEntry = {

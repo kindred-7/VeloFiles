@@ -261,7 +261,11 @@ function splitFileStemAndExt(entry: FileEntry): { stem: string; ext: string } {
 }
 
 function expandTemplateTokens(template: string, entry: FileEntry): string {
-  const date = entry.modifiedMs > 0 ? new Date(entry.modifiedMs) : new Date();
+  const now = new Date();
+  const nowYear = String(now.getFullYear());
+  const nowMonth = String(now.getMonth() + 1).padStart(2, "0");
+  const nowDay = String(now.getDate()).padStart(2, "0");
+  const date = entry.modifiedMs > 0 ? new Date(entry.modifiedMs) : now;
   const year = String(date.getFullYear());
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
@@ -269,6 +273,9 @@ function expandTemplateTokens(template: string, entry: FileEntry): string {
   const category = CATEGORY_FOLDER_NAME[entry.kind] ?? "Other";
 
   return template
+    .replace(/\{nowYear\}/gi, nowYear)
+    .replace(/\{nowMonth\}/gi, nowMonth)
+    .replace(/\{nowDay\}/gi, nowDay)
     .replace(/\{year\}/gi, year)
     .replace(/\{month\}/gi, month)
     .replace(/\{day\}/gi, day)
