@@ -5,7 +5,7 @@ import { folderTitleFromPath, formatDate } from "../../format";
 import { t } from "../../i18n";
 import {
   clearTidyAuditLog,
-  formatTidyActionSummary,
+  formatTidyRuleActionsSummary,
   openCreateTidyRuleDialog,
   openEditTidyRuleDialog,
   openSmartRulesTransferDialog,
@@ -175,7 +175,7 @@ export function SettingsTidySection(props: { showCard: ShowCardFn }) {
                             </If>
                           </View>
                           <TruncatedText
-                            text={formatTidyActionSummary(rule().action)}
+                            text={formatTidyRuleActionsSummary(rule())}
                             class="truncate text-[11px] text-muted-foreground"
                           />
                         </View>

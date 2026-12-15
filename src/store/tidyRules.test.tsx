@@ -6,6 +6,7 @@ import {
   clearTidyAuditLog,
   createSmartCollection,
   createTidyRule,
+  detectTidyRuleCycle,
   executeTidyPlan,
   exportSmartRulesJson,
   flushAutoWatchFolderNow,
@@ -26,6 +27,7 @@ import {
   smartCollections,
   tidyAuditLog,
   tidyRules,
+  toggleTidyRuleEnabled,
   undoLastAction,
   validateTidyRuleDraft,
 } from "./index";
@@ -333,4 +335,208 @@ test("exportSmartRulesJson / previewSmartRulesJson / importSmartRulesJson round-
   importSmartRulesJson(onlyColJson, "replace", "smart");
   expect(smartCollections().length).toBe(1);
   expect(tidyRules().length).toBe(1);
+});
+
+test("multi-step action pipeline runs rename -> move -> tag sequentially and undoes atomically", async () => {
+  const fixture = makeTempFixture("pipeline");
+  try {
+    const srcPath = `${fixture}\\report.pdf`;
+    FileSystem.writeTextFile(srcPath, "quarterly-report");
+
+    // Validation rejects actions placed after Trash
+    expect(
+      validateTidyRuleDraft({
+        name: "Bad Order",
+        enabled: true,
+        targetFolder: fixture,
+        recursive: false,
+        maxDepth: 1,
+        matchMode: "all",
+        conditions: [{ id: "bo1", field: "extension", op: "in", value: "pdf" }],
+        action: { kind: "trash" },
+        actions: [{ kind: "trash" }, { kind: "tag", color: "blue" }],
+      }),
+    ).not.toBe(null);
+
+    setTidyRulesForTest([]);
+    createTidyRule({
+      name: "Rename + Archive + Tag",
+      enabled: true,
+      targetFolder: fixture,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all",
+      conditions: [{ id: "pl1", field: "extension", op: "in", value: "pdf" }],
+      action: { kind: "rename", nameTemplate: "done_{name}" },
+      actions: [
+        { kind: "rename", nameTemplate: "done_{name}" },
+        { kind: "move", destTemplate: "Archived", conflictPolicy: "keepBoth" },
+        { kind: "tag", color: "blue" },
+      ],
+    });
+
+    const plan = await planFolderTidy(fixture);
+    expect(plan.items.length).toBe(1);
+    expect(plan.items[0].actions.length).toBe(3);
+    expect(plan.items[0].destPath).toBe(`${fixture}\\Archived\\done_report.pdf`);
+    expect(plan.items[0].tagColors).toEqual(["blue"]);
+
+    const res = await executeTidyPlan(plan);
+    expect(res.errors).toEqual([]);
+    expect(res.renamedCount).toBe(1);
+    expect(res.movedCount).toBe(1);
+    expect(res.taggedCount).toBe(1);
+
+    const finalPath = `${fixture}\\Archived\\done_report.pdf`;
+    expect((await FileSystem.statEntries([finalPath])).length).toBe(1);
+    expect(hasTag(finalPath, "blue")).toBe(true);
+
+    // Ctrl+Z atomically removes tag, moves+renames back to report.pdf, and cleans up empty Archived/
+    await undoLastAction();
+    const afterUndo = await FileSystem.statEntries([srcPath, finalPath, `${fixture}\\Archived`]);
+    expect(afterUndo.map((e) => e.name)).toEqual(["report.pdf"]);
+    expect(hasTag(finalPath, "blue")).toBe(false);
+    expect(hasTag(srcPath, "blue")).toBe(false);
+  } finally {
+    clearTagsOnPaths([`${fixture}\\report.pdf`, `${fixture}\\Archived\\done_report.pdf`]);
+    clearTidyAuditLog();
+    FileSystem.deleteEntries([fixture]);
+  }
+});
+
+test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loops, and double-prefix renames", () => {
+  const dirA = "C:\\TidyCycleTest\\FolderA";
+  const dirB = "C:\\TidyCycleTest\\FolderB";
+  const dirC = "C:\\TidyCycleTest\\FolderC";
+
+  // 1. Rename idempotency: already-prefixed filename is NOT prefixed a second time
+  const alreadyPrefixed: FileEntry = {
+    name: "2026-12_invoice.pdf",
+    path: `${dirA}\\2026-12_invoice.pdf`,
+    isDir: false,
+    isHidden: false,
+    size: 512,
+    modifiedMs: Date.UTC(2026, 11, 13, 12, 0, 0),
+    extension: "pdf",
+    kind: "document",
+  };
+  expect(resolveTidyRenameTarget("{year}-{month}_{name}", alreadyPrefixed)).toBe(
+    "2026-12_invoice.pdf",
+  );
+  const alreadySuffixed: FileEntry = { ...alreadyPrefixed, name: "invoice_done.pdf" };
+  expect(resolveTidyRenameTarget("{name}_done", alreadySuffixed)).toBe("invoice_done.pdf");
+
+  setTidyRulesForTest([]);
+  try {
+    // 2. Reject >1 Move step in a single rule
+    expect(
+      validateTidyRuleDraft({
+        name: "Ping Pong Single",
+        enabled: true,
+        targetFolder: dirA,
+        recursive: false,
+        maxDepth: 1,
+        matchMode: "all",
+        conditions: [],
+        action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
+        actions: [
+          { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
+          { kind: "move", destTemplate: dirA, conflictPolicy: "keepBoth" },
+        ],
+      }),
+    ).not.toBe(null);
+
+    // 3. Reject moving directly to the exact same source folder without subfolder
+    expect(
+      validateTidyRuleDraft({
+        name: "Move To Self",
+        enabled: true,
+        targetFolder: dirA,
+        recursive: false,
+        maxDepth: 1,
+        matchMode: "all",
+        conditions: [],
+        action: { kind: "move", destTemplate: dirA, conflictPolicy: "keepBoth" },
+      }),
+    ).not.toBe(null);
+
+    // 4. Cross-rule 2-cycle: A -> B exists, adding B -> A must be rejected
+    const ruleAB = createTidyRule({
+      name: "A to B",
+      enabled: true,
+      targetFolder: dirA,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all",
+      conditions: [],
+      action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
+    });
+    const draftBA = {
+      name: "B to A",
+      enabled: true,
+      targetFolder: dirB,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all" as const,
+      conditions: [],
+      action: { kind: "move" as const, destTemplate: dirA, conflictPolicy: "keepBoth" as const },
+    };
+    expect(detectTidyRuleCycle(draftBA)).not.toBe(null);
+    expect(validateTidyRuleDraft(draftBA)).not.toBe(null);
+
+    // 5. Cross-rule 3-cycle: A -> B, B -> C, adding C -> A must be rejected
+    createTidyRule({
+      name: "B to C",
+      enabled: true,
+      targetFolder: dirB,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all",
+      conditions: [],
+      action: { kind: "move", destTemplate: dirC, conflictPolicy: "keepBoth" },
+    });
+    const draftCA = {
+      name: "C to A",
+      enabled: true,
+      targetFolder: dirC,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all" as const,
+      conditions: [],
+      action: { kind: "move" as const, destTemplate: dirA, conflictPolicy: "keepBoth" as const },
+    };
+    const threeCycle = detectTidyRuleCycle(draftCA);
+    expect(threeCycle).not.toBe(null);
+    expect(threeCycle?.length).toBe(4);
+    expect(validateTidyRuleDraft(draftCA)).not.toBe(null);
+
+    // Editing ruleAB itself without creating a loop remains valid
+    expect(
+      validateTidyRuleDraft(
+        {
+          name: "A to B renamed",
+          enabled: true,
+          targetFolder: dirA,
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [],
+          action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
+        },
+        ruleAB.id,
+      ),
+    ).toBe(null);
+
+    // 6. Disabled C -> A can exist, but toggleTidyRuleEnabled(id, true) must block re-enabling it
+    const disabledCA = createTidyRule({ ...draftCA, enabled: false });
+    expect(toggleTidyRuleEnabled(disabledCA.id, true)).toBe(false);
+    expect(tidyRules().find((r) => r.id === disabledCA.id)?.enabled).toBe(false);
+
+    // Once A -> B is disabled, enabling C -> A succeeds cleanly
+    expect(toggleTidyRuleEnabled(ruleAB.id, false)).toBe(true);
+    expect(toggleTidyRuleEnabled(disabledCA.id, true)).toBe(true);
+    expect(tidyRules().find((r) => r.id === disabledCA.id)?.enabled).toBe(true);
+  } finally {
+    setTidyRulesForTest([]);
+  }
 });

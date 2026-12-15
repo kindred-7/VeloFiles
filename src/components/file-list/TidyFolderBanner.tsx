@@ -3,6 +3,7 @@ import { computed, resource, signal, View } from "nsh";
 import { t } from "../../i18n";
 import {
   executeTidyPlan,
+  getTidyRuleActions,
   isNonDirectoryPath,
   openSettings,
   openTidyDryRunForFolder,
@@ -29,7 +30,11 @@ export function TidyFolderBanner(props: { path: string; entryKey: string }) {
   const planKey = computed<string | undefined>(() => {
     const rules = matchingRules();
     if (rules.length === 0) return undefined;
-    const usesTags = rules.some((r) => r.conditions.some((c) => c.field === "tag") || r.action.kind === "tag");
+    const usesTags = rules.some(
+      (r) =>
+        r.conditions.some((c) => c.field === "tag") ||
+        getTidyRuleActions(r).some((a) => a.kind === "tag"),
+    );
     const tv = usesTags ? tagsVersion() : 0;
     return `${props.path}\0${tidyRulesVersion()}\0${props.entryKey}\0${tv}`;
   });

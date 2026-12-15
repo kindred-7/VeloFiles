@@ -107,6 +107,8 @@ export interface TidyRule {
   selectConditions?: boolean;
   conditions: SmartCondition[];
   action: TidyAction;
+  /** Optional ordered multi-step action pipeline (when length > 1, runs sequentially; `action` mirrors `actions[0]`). */
+  actions?: TidyAction[];
   builtIn?: boolean;
 }
 
@@ -121,6 +123,7 @@ export interface TidyRuleDraft {
   selectConditions?: boolean;
   conditions: SmartCondition[];
   action: TidyAction;
+  actions?: TidyAction[];
 }
 
 export interface TidyPlanItem {
@@ -129,9 +132,15 @@ export interface TidyPlanItem {
   ruleName: string;
   entry: FileEntry;
   action: TidyAction;
+  /** Effective ordered action steps planned for this item. */
+  actions: TidyAction[];
   destDir?: string;
   destPath?: string;
   newName?: string;
+  tagColors?: TagColor[];
+  extractDestDir?: string;
+  willTrash?: boolean;
+  moveConflictPolicy?: ConflictPolicy;
   conflict: boolean;
   willSkip: boolean;
 }
@@ -160,6 +169,8 @@ export interface TidyExecutionResult {
   deferredLockedCount: number;
   undoable: boolean;
   auditLogId?: string;
+  touchedDestDirs?: string[];
+  processedFingerprints?: string[];
   errors: string[];
 }
 
@@ -326,11 +337,34 @@ export function resolveTidyDestDir(template: string, entry: FileEntry, baseDir: 
 export function resolveTidyRenameTarget(nameTemplate: string, entry: FileEntry): string {
   const rawTemplate = nameTemplate.trim();
   if (!rawTemplate) return entry.name;
+  const { stem, ext } = splitFileStemAndExt(entry);
+
+  // Idempotency guard: if the template wraps `{name}` with a fixed prefix/suffix
+  // (e.g. `{year}-{month}_{name}` or `done_{name}`) and the file already matches it,
+  // skip re-applying so repeated or auto-watch runs never stack prefixes endlessly.
+  const nameTokenMatches = rawTemplate.match(/\{name\}/gi);
+  if (nameTokenMatches && nameTokenMatches.length === 1) {
+    const tokenIdx = rawTemplate.toLowerCase().indexOf("{name}");
+    const rawPrefix = rawTemplate.slice(0, tokenIdx);
+    const rawSuffix = rawTemplate.slice(tokenIdx + "{name}".length);
+    const resolvedPrefix = sanitizeSegment(
+      expandTemplateTokens(rawPrefix, entry).replace(/[\\/]/g, "_"),
+    );
+    const resolvedSuffix = sanitizeSegment(
+      expandTemplateTokens(rawSuffix, entry).replace(/[\\/]/g, "_"),
+    );
+    const lowerStem = stem.toLowerCase();
+    const hasPrefix = !resolvedPrefix || lowerStem.startsWith(resolvedPrefix.toLowerCase());
+    const hasSuffix = !resolvedSuffix || lowerStem.endsWith(resolvedSuffix.toLowerCase());
+    if ((resolvedPrefix || resolvedSuffix) && hasPrefix && hasSuffix) {
+      return entry.name;
+    }
+  }
+
   const hasExtToken = /\{ext\}|\{filename\}/i.test(rawTemplate);
   const expanded = expandTemplateTokens(rawTemplate, entry);
   let clean = sanitizeSegment(expanded.replace(/[\\/]/g, "_"));
   if (!clean) return entry.name;
-  const { ext } = splitFileStemAndExt(entry);
   if (!entry.isDir && ext && !hasExtToken && !clean.toLowerCase().endsWith(`.${ext}`)) {
     clean = `${clean}.${ext}`;
   }
@@ -477,8 +511,19 @@ function sanitizeTidyRule(raw: unknown): TidyRule | null {
   if (typeof obj.id !== "string" || !obj.id.trim()) return null;
   if (typeof obj.name !== "string" || !obj.name.trim()) return null;
   if (typeof obj.targetFolder !== "string" || !obj.targetFolder.trim()) return null;
-  const action = sanitizeAction(obj.action);
-  if (!action) return null;
+  const sanitizedActions: TidyAction[] = [];
+  if (Array.isArray(obj.actions)) {
+    for (const rawAct of obj.actions) {
+      const a = sanitizeAction(rawAct);
+      if (a) sanitizedActions.push(a);
+    }
+  }
+  if (sanitizedActions.length === 0) {
+    const single = sanitizeAction(obj.action);
+    if (!single) return null;
+    sanitizedActions.push(single);
+  }
+  const action = sanitizedActions[0];
   const conditions = Array.isArray(obj.conditions)
     ? (obj.conditions as SmartCondition[]).filter(
         (c) => c && typeof c.field === "string" && typeof c.op === "string",
@@ -504,6 +549,7 @@ function sanitizeTidyRule(raw: unknown): TidyRule | null {
     selectConditions: typeof obj.selectConditions === "boolean" ? obj.selectConditions : undefined,
     conditions: conditions.map((c) => ({ ...c, id: c.id || nextConditionId() })),
     action,
+    actions: sanitizedActions.length > 1 ? sanitizedActions : undefined,
     builtIn: typeof obj.builtIn === "boolean" ? obj.builtIn : undefined,
   };
 }
@@ -631,6 +677,11 @@ export function autoWatchTargetFolders(): string[] {
   return out;
 }
 
+export function getTidyRuleActions(rule: Pick<TidyRule, "action" | "actions">): TidyAction[] {
+  if (rule.actions && rule.actions.length > 0) return rule.actions;
+  return [rule.action];
+}
+
 export function formatTidyActionSummary(action: TidyAction): string {
   switch (action.kind) {
     case "move":
@@ -648,7 +699,136 @@ export function formatTidyActionSummary(action: TidyAction): string {
   }
 }
 
-export function validateTidyRuleDraft(draft: TidyRuleDraft): string | null {
+export function formatTidyRuleActionsSummary(rule: Pick<TidyRule, "action" | "actions">): string {
+  return getTidyRuleActions(rule).map(formatTidyActionSummary).join(" → ");
+}
+
+function isDescendantKey(childKey: string, parentKey: string): boolean {
+  if (!childKey || !parentKey || childKey === parentKey) return false;
+  const prefix = parentKey.endsWith("\\") ? parentKey : `${parentKey}\\`;
+  return childKey.startsWith(prefix);
+}
+
+interface StaticMoveDest {
+  baseKey: string;
+  landsInSubdir: boolean;
+}
+
+function resolveStaticMoveDest(
+  destTemplate: string,
+  sourceFolder: string,
+): StaticMoveDest | null {
+  const raw = destTemplate.trim().replace(/\//g, "\\").replace(/\\+$/, "");
+  if (!raw) return null;
+  const hasToken = raw.includes("{");
+  if (!hasToken) {
+    const abs = isAbsoluteWindowsPath(raw) ? raw : joinPath(sourceFolder, raw);
+    const key = normalizePathKey(abs);
+    return key ? { baseKey: key, landsInSubdir: false } : null;
+  }
+
+  // Strip from the first dynamic `{...}` segment onward to find the concrete base directory.
+  const firstTokenIdx = raw.indexOf("{");
+  const staticHead = raw.slice(0, firstTokenIdx).replace(/\\+$/, "");
+  if (!staticHead) {
+    const srcKey = normalizePathKey(sourceFolder);
+    return srcKey ? { baseKey: srcKey, landsInSubdir: true } : null;
+  }
+  const abs = isAbsoluteWindowsPath(staticHead)
+    ? staticHead
+    : joinPath(sourceFolder, staticHead);
+  const key = normalizePathKey(abs);
+  return key ? { baseKey: key, landsInSubdir: true } : null;
+}
+
+interface CycleGraphNode {
+  id: string;
+  displayName: string;
+  srcKey: string;
+  recursive: boolean;
+  moveDest: StaticMoveDest | null;
+}
+
+function canRuleOutputFeedRule(u: CycleGraphNode, v: CycleGraphNode): boolean {
+  if (u.id === v.id || !u.moveDest || !v.srcKey) return false;
+  const { baseKey, landsInSubdir } = u.moveDest;
+  if (!landsInSubdir) {
+    if (baseKey === v.srcKey) return true;
+    return v.recursive && isDescendantKey(baseKey, v.srcKey);
+  }
+  // Files land inside a dynamic subfolder under `baseKey`.
+  if (v.recursive && (baseKey === v.srcKey || isDescendantKey(baseKey, v.srcKey))) {
+    return true;
+  }
+  return isDescendantKey(v.srcKey, baseKey);
+}
+
+/**
+ * Checks whether enabling/saving `candidate` would create a cross-rule move cycle
+ * (`A → B → ... → A`) with existing enabled rules. Returns the ordered rule names
+ * forming the cycle, or `null` when acyclic.
+ */
+export function detectTidyRuleCycle(
+  candidate: Pick<
+    TidyRuleDraft,
+    "name" | "enabled" | "targetFolder" | "recursive" | "action" | "actions"
+  >,
+  editingRuleId?: string,
+): string[] | null {
+  if (!candidate.enabled) return null;
+
+  const toNode = (
+    id: string,
+    displayName: string,
+    rule: Pick<TidyRuleDraft, "targetFolder" | "recursive" | "action" | "actions">,
+  ): CycleGraphNode => {
+    const moveAct = getTidyRuleActions(rule).find((a) => a.kind === "move");
+    return {
+      id,
+      displayName,
+      srcKey: normalizePathKey(rule.targetFolder),
+      recursive: rule.recursive,
+      moveDest: moveAct ? resolveStaticMoveDest(moveAct.destTemplate, rule.targetFolder) : null,
+    };
+  };
+
+  const candId = editingRuleId ?? "__candidate__";
+  const candNode = toNode(candId, candidate.name.trim() || "Rule", candidate);
+  if (!candNode.moveDest && !candNode.srcKey) return null;
+
+  const nodes: CycleGraphNode[] = [candNode];
+  for (const r of _tidyRules()) {
+    if (!r.enabled || r.id === editingRuleId) continue;
+    nodes.push(toNode(r.id, tidyRuleDisplayName(r), r));
+  }
+
+  // DFS from `candNode` looking for a path of length >= 2 back to `candNode`.
+  const visited = new Set<string>();
+  const pathNames: string[] = [candNode.displayName];
+
+  const dfs = (current: CycleGraphNode): string[] | null => {
+    for (const next of nodes) {
+      if (!canRuleOutputFeedRule(current, next)) continue;
+      if (next.id === candNode.id) {
+        return [...pathNames, candNode.displayName];
+      }
+      if (visited.has(next.id)) continue;
+      visited.add(next.id);
+      pathNames.push(next.displayName);
+      const found = dfs(next);
+      if (found) return found;
+      pathNames.pop();
+    }
+    return null;
+  };
+
+  return dfs(candNode);
+}
+
+export function validateTidyRuleDraft(
+  draft: TidyRuleDraft,
+  editingRuleId?: string,
+): string | null {
   if (!draft.name.trim()) return t("tidyRules.errors.nameRequired");
   if (!draft.targetFolder.trim()) return t("tidyRules.errors.folderRequired");
   const active = activeSmartConditions(draft.conditions, draft.selectConditions);
@@ -666,11 +846,33 @@ export function validateTidyRuleDraft(draft: TidyRuleDraft): string | null {
       return t("smartCollections.errors.extensionEmpty");
     }
   }
-  if (draft.action.kind === "move" && !draft.action.destTemplate.trim()) {
-    return t("tidyRules.errors.destRequired");
+  const actions = getTidyRuleActions(draft);
+  if (actions.length === 0) return t("tidyRules.errors.actionsRequired");
+  let moveCount = 0;
+  const srcKey = normalizePathKey(draft.targetFolder);
+  for (let i = 0; i < actions.length; i++) {
+    const act = actions[i];
+    if (act.kind === "move") {
+      moveCount += 1;
+      if (moveCount > 1) return t("tidyRules.errors.multipleMoveSteps");
+      if (!act.destTemplate.trim()) {
+        return t("tidyRules.errors.destRequired");
+      }
+      const staticDest = resolveStaticMoveDest(act.destTemplate, draft.targetFolder);
+      if (staticDest && !staticDest.landsInSubdir && staticDest.baseKey === srcKey) {
+        return t("tidyRules.errors.moveSameFolder");
+      }
+    }
+    if (act.kind === "rename" && !act.nameTemplate.trim()) {
+      return t("tidyRules.errors.renameTemplateRequired");
+    }
+    if (act.kind === "trash" && i < actions.length - 1) {
+      return t("tidyRules.errors.trashMustBeLast");
+    }
   }
-  if (draft.action.kind === "rename" && !draft.action.nameTemplate.trim()) {
-    return t("tidyRules.errors.renameTemplateRequired");
+  const cycle = detectTidyRuleCycle(draft, editingRuleId);
+  if (cycle) {
+    return t("tidyRules.errors.crossRuleCycle", { cycle: cycle.join(" → ") });
   }
   return null;
 }
@@ -687,6 +889,7 @@ function generateTidyRuleId(name: string): string {
 }
 
 export function createTidyRule(draft: TidyRuleDraft): TidyRule {
+  const actionList = getTidyRuleActions(draft).map((a) => ({ ...a }));
   const created: TidyRule = {
     id: generateTidyRuleId(draft.name),
     name: draft.name.trim(),
@@ -701,7 +904,8 @@ export function createTidyRule(draft: TidyRuleDraft): TidyRule {
       ? sortConditionsSelectedFirst(draft.conditions)
       : draft.conditions
     ).map((c) => ({ ...c })),
-    action: { ...draft.action },
+    action: actionList[0],
+    actions: actionList.length > 1 ? actionList : undefined,
   };
   const next = [..._tidyRules(), created];
   batch(() => {
@@ -720,6 +924,7 @@ export function updateTidyRule(id: string, draft: TidyRuleDraft): TidyRule | und
     existing.presetNameKey && trimmedName === tidyRuleDisplayName(existing)
       ? existing.presetNameKey
       : undefined;
+  const actionList = getTidyRuleActions(draft).map((a) => ({ ...a }));
   const updated: TidyRule = {
     id: existing.id,
     name: trimmedName,
@@ -735,7 +940,8 @@ export function updateTidyRule(id: string, draft: TidyRuleDraft): TidyRule | und
       ? sortConditionsSelectedFirst(draft.conditions)
       : draft.conditions
     ).map((c) => ({ ...c })),
-    action: { ...draft.action },
+    action: actionList[0],
+    actions: actionList.length > 1 ? actionList : undefined,
     builtIn: existing.builtIn,
   };
   const next = _tidyRules().map((r) => (r.id === id ? updated : r));
@@ -747,13 +953,27 @@ export function updateTidyRule(id: string, draft: TidyRuleDraft): TidyRule | und
   return updated;
 }
 
-export function toggleTidyRuleEnabled(id: string, enabled: boolean): void {
+export function toggleTidyRuleEnabled(id: string, enabled: boolean): boolean {
+  if (enabled) {
+    const existing = getTidyRule(id);
+    if (existing) {
+      const cycle = detectTidyRuleCycle({ ...existing, enabled: true }, id);
+      if (cycle) {
+        showNotice(
+          t("tidyRules.errors.crossRuleCycle", { cycle: cycle.join(" → ") }),
+          true,
+        );
+        return false;
+      }
+    }
+  }
   const next = _tidyRules().map((r) => (r.id === id ? { ...r, enabled } : r));
   batch(() => {
     _tidyRules.set(next);
     _tidyRulesVersion.update((v) => v + 1);
   });
   persistTidyRules(next);
+  return true;
 }
 
 export function toggleTidyRuleAutoWatch(id: string, autoWatch: boolean): void {
@@ -869,91 +1089,90 @@ async function planRulesOnFolder(folderPath: string, rules: TidyRule[]): Promise
         continue;
       }
 
-      const action = rule.action;
-      if (action.kind === "move") {
-        const destDir = resolveTidyDestDir(action.destTemplate, entry, rule.targetFolder);
-        const destPath = joinPath(destDir, entry.name);
-        const curParent = FileSystem.parentDir(entry.path) ?? "";
-        if (
-          normalizePathKey(destPath) === entryKey ||
-          normalizePathKey(destDir) === normalizePathKey(curParent)
-        ) {
-          continue;
+      const ruleActions = getTidyRuleActions(rule);
+      const effectiveActions: TidyAction[] = [];
+      let curParent = FileSystem.parentDir(entry.path) ?? rule.targetFolder;
+      let curName = entry.name;
+      let curPath = entry.path;
+      let curEntry: FileEntry = entry;
+      let pathChanged = false;
+      let renamedName: string | undefined;
+      let movedDestDir: string | undefined;
+      let moveConflictPolicy: ConflictPolicy | undefined;
+      let extractDestDir: string | undefined;
+      let willTrash = false;
+      const plannedTags: TagColor[] = [];
+
+      for (const act of ruleActions) {
+        if (act.kind === "move") {
+          const destDir = resolveTidyDestDir(act.destTemplate, curEntry, rule.targetFolder);
+          const nextPath = joinPath(destDir, curName);
+          if (
+            normalizePathKey(nextPath) === normalizePathKey(curPath) ||
+            normalizePathKey(destDir) === normalizePathKey(curParent)
+          ) {
+            continue;
+          }
+          if (
+            curEntry.isDir &&
+            (normalizePathKey(destDir) === normalizePathKey(curPath) ||
+              normalizePathKey(destDir).startsWith(`${normalizePathKey(curPath)}\\`))
+          ) {
+            continue;
+          }
+          curParent = destDir;
+          curPath = nextPath;
+          curEntry = { ...curEntry, path: curPath };
+          pathChanged = true;
+          movedDestDir = destDir;
+          moveConflictPolicy = act.conflictPolicy;
+          effectiveActions.push(act);
+        } else if (act.kind === "rename") {
+          const newName = resolveTidyRenameTarget(act.nameTemplate, curEntry);
+          if (!newName || newName === curName) continue;
+          curName = newName;
+          curPath = joinPath(curParent, curName);
+          curEntry = { ...curEntry, name: curName, path: curPath };
+          pathChanged = true;
+          renamedName = curName;
+          effectiveActions.push(act);
+        } else if (act.kind === "tag") {
+          if (hasTag(entry.path, act.color) || plannedTags.includes(act.color)) continue;
+          plannedTags.push(act.color);
+          effectiveActions.push(act);
+        } else if (act.kind === "extract") {
+          if (curEntry.isDir || !FileSystem.isSupportedArchive(entry.path)) continue;
+          const tpl = act.destTemplate.trim() || archiveStemName(curName);
+          const destDir = resolveTidyDestDir(tpl, curEntry, curParent);
+          extractDestDir = destDir;
+          if (act.trashArchiveAfter) willTrash = true;
+          effectiveActions.push(act);
+        } else if (act.kind === "trash") {
+          willTrash = true;
+          effectiveActions.push(act);
+          break;
         }
-        // Never move a directory into itself or its own descendant
-        if (
-          entry.isDir &&
-          (normalizePathKey(destDir) === entryKey ||
-            normalizePathKey(destDir).startsWith(`${entryKey}\\`))
-        ) {
-          continue;
-        }
-        claimedPaths.add(entryKey);
-        ruleMatchedAny = true;
-        rawItems.push({
-          id: `${rule.id}::${entryKey}`,
-          ruleId: rule.id,
-          ruleName: ruleDisplay,
-          entry,
-          action,
-          destDir,
-          destPath,
-        });
-      } else if (action.kind === "tag") {
-        if (hasTag(entry.path, action.color)) continue;
-        claimedPaths.add(entryKey);
-        ruleMatchedAny = true;
-        rawItems.push({
-          id: `${rule.id}::${entryKey}`,
-          ruleId: rule.id,
-          ruleName: ruleDisplay,
-          entry,
-          action,
-        });
-      } else if (action.kind === "rename") {
-        const newName = resolveTidyRenameTarget(action.nameTemplate, entry);
-        if (!newName || newName === entry.name) continue;
-        const parent = FileSystem.parentDir(entry.path) ?? rule.targetFolder;
-        const destPath = joinPath(parent, newName);
-        claimedPaths.add(entryKey);
-        ruleMatchedAny = true;
-        rawItems.push({
-          id: `${rule.id}::${entryKey}`,
-          ruleId: rule.id,
-          ruleName: ruleDisplay,
-          entry,
-          action,
-          destDir: parent,
-          destPath,
-          newName,
-        });
-      } else if (action.kind === "extract") {
-        if (entry.isDir || !FileSystem.isSupportedArchive(entry.path)) continue;
-        const parent = FileSystem.parentDir(entry.path) ?? rule.targetFolder;
-        const tpl = action.destTemplate.trim() || archiveStemName(entry.name);
-        const destDir = resolveTidyDestDir(tpl, entry, parent);
-        claimedPaths.add(entryKey);
-        ruleMatchedAny = true;
-        rawItems.push({
-          id: `${rule.id}::${entryKey}`,
-          ruleId: rule.id,
-          ruleName: ruleDisplay,
-          entry,
-          action,
-          destDir,
-          destPath: destDir,
-        });
-      } else if (action.kind === "trash") {
-        claimedPaths.add(entryKey);
-        ruleMatchedAny = true;
-        rawItems.push({
-          id: `${rule.id}::${entryKey}`,
-          ruleId: rule.id,
-          ruleName: ruleDisplay,
-          entry,
-          action,
-        });
       }
+
+      if (effectiveActions.length === 0) continue;
+
+      claimedPaths.add(entryKey);
+      ruleMatchedAny = true;
+      rawItems.push({
+        id: `${rule.id}::${entryKey}`,
+        ruleId: rule.id,
+        ruleName: ruleDisplay,
+        entry,
+        action: effectiveActions[0],
+        actions: effectiveActions,
+        destDir: movedDestDir ?? (renamedName ? curParent : extractDestDir),
+        destPath: pathChanged ? curPath : extractDestDir,
+        newName: renamedName,
+        tagColors: plannedTags.length > 0 ? plannedTags : undefined,
+        extractDestDir,
+        willTrash: willTrash || undefined,
+        moveConflictPolicy,
+      });
     }
 
     if (ruleMatchedAny) {
@@ -976,19 +1195,19 @@ async function planRulesOnFolder(folderPath: string, rules: TidyRule[]): Promise
   // Also detect intra-batch target collisions (two planned items targeting the same destPath)
   const plannedDestCounts = new Map<string, number>();
   for (const item of rawItems) {
-    if (!item.destPath || item.action.kind === "extract") continue;
+    if (!item.destPath || (item.extractDestDir && item.destPath === item.extractDestDir)) continue;
     const k = normalizePathKey(item.destPath);
     plannedDestCounts.set(k, (plannedDestCounts.get(k) ?? 0) + 1);
   }
 
   const items: TidyPlanItem[] = rawItems.map((item) => {
     const key = item.destPath ? normalizePathKey(item.destPath) : "";
+    const isExtractOnly = Boolean(item.extractDestDir && item.destPath === item.extractDestDir);
     const diskConflict = key.length > 0 && existingKeys.has(key);
     const batchConflict =
-      key.length > 0 && item.action.kind !== "extract" && (plannedDestCounts.get(key) ?? 0) > 1;
+      key.length > 0 && !isExtractOnly && (plannedDestCounts.get(key) ?? 0) > 1;
     const conflict = diskConflict || batchConflict;
-    const willSkip =
-      conflict && item.action.kind === "move" && item.action.conflictPolicy === "skip";
+    const willSkip = conflict && item.moveConflictPolicy === "skip";
     return {
       ...item,
       conflict,
@@ -1072,6 +1291,8 @@ export async function executeTidyPlan(
   const movedPairs: TransferPair[] = [];
   const tagOps: TidyTagUndoOp[] = [];
   const createdDirs = new Set<string>();
+  const touchedDestDirs = new Set<string>();
+  const processedFingerprints: string[] = [];
   const errors: string[] = [];
   const trashQueue: string[] = [];
   let movedCount = 0;
@@ -1084,48 +1305,111 @@ export async function executeTidyPlan(
 
   try {
     for (const item of targets) {
-      if (checkWritable && item.action.kind !== "tag") {
+      const steps = item.actions && item.actions.length > 0 ? item.actions : [item.action];
+      const needsWriteLockCheck = steps.some((a) => a.kind !== "tag");
+      if (checkWritable && needsWriteLockCheck) {
         if (!FileSystem.isFileWritable(item.entry.path)) {
           deferredLockedCount += 1;
           continue;
         }
       }
       try {
-        if (item.action.kind === "move" && item.destDir) {
-          await ensureDirTracked(item.destDir, createdDirs);
-          const pair = FileSystem.transferEntryWithPolicy(
-            item.entry.path,
-            item.destDir,
-            "move",
-            item.action.conflictPolicy,
+        const origPath = item.entry.path;
+        let curPath = origPath;
+        let curEntry: FileEntry = item.entry;
+        let stepApplied = false;
+        let skippedByConflict = false;
+        const pendingTagsForItem: TagColor[] = [];
+        let queuedForTrash = false;
+
+        for (const step of steps) {
+          if (step.kind === "move") {
+            const destDir = resolveTidyDestDir(step.destTemplate, curEntry, plan.folderPath);
+            const curParent = FileSystem.parentDir(curPath) ?? "";
+            if (normalizePathKey(destDir) === normalizePathKey(curParent)) continue;
+            await ensureDirTracked(destDir, createdDirs);
+            const pair = FileSystem.transferEntryWithPolicy(
+              curPath,
+              destDir,
+              "move",
+              step.conflictPolicy,
+            );
+            if (pair) {
+              curPath = pair.to;
+              curEntry = {
+                ...curEntry,
+                path: curPath,
+                name: folderTitleFromPath(curPath) || curEntry.name,
+              };
+              movedCount += 1;
+              stepApplied = true;
+            } else {
+              skippedByConflict = true;
+              break;
+            }
+          } else if (step.kind === "rename") {
+            const newName = resolveTidyRenameTarget(step.nameTemplate, curEntry);
+            if (!newName || newName === curEntry.name) continue;
+            const finalPath = FileSystem.renameEntry(curPath, newName);
+            curPath = finalPath;
+            curEntry = {
+              ...curEntry,
+              path: curPath,
+              name: folderTitleFromPath(curPath) || newName,
+            };
+            renamedCount += 1;
+            stepApplied = true;
+          } else if (step.kind === "tag") {
+            if (!pendingTagsForItem.includes(step.color)) {
+              pendingTagsForItem.push(step.color);
+            }
+          } else if (step.kind === "extract") {
+            if (curEntry.isDir || !FileSystem.isSupportedArchive(curPath)) continue;
+            const parent = FileSystem.parentDir(curPath) ?? plan.folderPath;
+            const tpl = step.destTemplate.trim() || archiveStemName(curEntry.name);
+            const destDir = resolveTidyDestDir(tpl, curEntry, parent);
+            await ensureDirTracked(destDir, createdDirs);
+            await FileSystem.extractArchive(curPath, destDir, false);
+            extractedCount += 1;
+            stepApplied = true;
+            if (step.trashArchiveAfter) {
+              trashQueue.push(curPath);
+              queuedForTrash = true;
+              break;
+            }
+          } else if (step.kind === "trash") {
+            trashQueue.push(curPath);
+            queuedForTrash = true;
+            stepApplied = true;
+            break;
+          }
+        }
+
+        const pathMoved = normalizePathKey(curPath) !== normalizePathKey(origPath);
+        if (pathMoved) {
+          movedPairs.push({ from: origPath, to: curPath });
+          const destParent = FileSystem.parentDir(curPath);
+          if (destParent) touchedDestDirs.add(destParent);
+        }
+
+        // Apply any queued tag actions onto the final path (unless item was trashed or skipped)
+        if (!queuedForTrash && !skippedByConflict && pendingTagsForItem.length > 0) {
+          for (const color of pendingTagsForItem) {
+            const added = addTagToPaths([curPath], color);
+            if (added > 0) {
+              tagOps.push({ path: curPath, color, added: true });
+              taggedCount += 1;
+              stepApplied = true;
+            }
+          }
+        }
+
+        if (stepApplied) {
+          processedFingerprints.push(
+            `${(folderTitleFromPath(curPath) || item.entry.name).toLowerCase()}|${item.entry.size}`,
           );
-          if (pair) {
-            movedPairs.push(pair);
-            movedCount += 1;
-          } else {
-            skippedCount += 1;
-          }
-        } else if (item.action.kind === "rename" && item.newName) {
-          const finalPath = FileSystem.renameEntry(item.entry.path, item.newName);
-          movedPairs.push({ from: item.entry.path, to: finalPath });
-          renamedCount += 1;
-        } else if (item.action.kind === "tag") {
-          const added = addTagToPaths([item.entry.path], item.action.color);
-          if (added > 0) {
-            tagOps.push({ path: item.entry.path, color: item.action.color, added: true });
-            taggedCount += 1;
-          } else {
-            skippedCount += 1;
-          }
-        } else if (item.action.kind === "extract" && item.destDir) {
-          await ensureDirTracked(item.destDir, createdDirs);
-          await FileSystem.extractArchive(item.entry.path, item.destDir, false);
-          extractedCount += 1;
-          if (item.action.trashArchiveAfter) {
-            trashQueue.push(item.entry.path);
-          }
-        } else if (item.action.kind === "trash") {
-          trashQueue.push(item.entry.path);
+        } else if (!queuedForTrash) {
+          skippedCount += 1;
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -1235,6 +1519,8 @@ export async function executeTidyPlan(
     deferredLockedCount,
     undoable,
     auditLogId,
+    touchedDestDirs: touchedDestDirs.size > 0 ? Array.from(touchedDestDirs) : undefined,
+    processedFingerprints: processedFingerprints.length > 0 ? processedFingerprints : undefined,
     errors,
   };
 }

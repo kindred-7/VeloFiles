@@ -32,22 +32,21 @@ function formatRelativeTarget(destPath: string, folderPath: string): string {
 }
 
 function describeTarget(item: TidyPlanItem, folderPath: string): string {
-  switch (item.action.kind) {
-    case "move":
-      return item.destPath
-        ? `→ ${formatRelativeTarget(item.destPath, folderPath)}`
-        : `→ ${item.action.destTemplate}`;
-    case "rename":
-      return `→ ${item.newName ?? item.entry.name}`;
-    case "tag":
-      return `→ +${t(`tags.${item.action.color}`)}`;
-    case "extract":
-      return item.destDir
-        ? `→ ${formatRelativeTarget(item.destDir, folderPath)}`
-        : `→ ${item.action.destTemplate}`;
-    case "trash":
-      return `→ ${t("common.recycleBin")}`;
+  const parts: string[] = [];
+  if (item.extractDestDir) {
+    parts.push(formatRelativeTarget(item.extractDestDir, folderPath));
+  } else if (item.destPath) {
+    parts.push(formatRelativeTarget(item.destPath, folderPath));
+  } else if (item.newName) {
+    parts.push(item.newName);
   }
+  if (item.tagColors && item.tagColors.length > 0 && !item.willTrash) {
+    parts.push(item.tagColors.map((c) => `+${t(`tags.${c}`)}`).join(" "));
+  }
+  if (item.willTrash) {
+    parts.push(t("common.recycleBin"));
+  }
+  return parts.length > 0 ? `→ ${parts.join(" · ")}` : "";
 }
 
 export function TidyDryRunDialog() {
@@ -222,21 +221,23 @@ export function TidyDryRunDialog() {
                                 text={item().entry.name}
                                 class="min-w-0 shrink truncate text-xs font-medium text-foreground"
                               />
-                              <Badge
-                                label={t(`tidyRules.actionKinds.${item().action.kind}`)}
-                                class="shrink-0"
-                              />
-                              <If when={item().action.kind === "tag"}>
-                                <View
-                                  style={{
-                                    backgroundColor: tagDef(
-                                      item().action.kind === "tag"
-                                        ? (item().action as { kind: "tag"; color: "red" }).color
-                                        : "blue",
-                                    ).hex,
-                                  }}
-                                  class="size-2.5 shrink-0 rounded-full"
-                                />
+                              <Each of={item().actions} key={(a, i) => `${a.kind}-${i}`}>
+                                {(act) => (
+                                  <Badge
+                                    label={t(`tidyRules.actionKinds.${act().kind}`)}
+                                    class="shrink-0"
+                                  />
+                                )}
+                              </Each>
+                              <If when={(item().tagColors?.length ?? 0) > 0}>
+                                <Each of={item().tagColors ?? []} key={(c) => c}>
+                                  {(color) => (
+                                    <View
+                                      style={{ backgroundColor: tagDef(color()).hex }}
+                                      class="size-2.5 shrink-0 rounded-full"
+                                    />
+                                  )}
+                                </Each>
                               </If>
                               <If when={item().conflict}>
                                 <Text class="shrink-0 rounded-sm bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning">

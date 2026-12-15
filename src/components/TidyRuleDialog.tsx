@@ -23,6 +23,7 @@ import {
   defaultOpForField,
   deleteTidyRule,
   getTidyRule,
+  getTidyRuleActions,
   normalizePathKey,
   normalizeSmartCategory,
   pendingDeleteTidyRule,
@@ -33,6 +34,7 @@ import {
   smartQuickFolders,
   sortConditionsSelectedFirst,
   TAG_COLORS,
+  tagDef,
   tidyAutoWatchEnabled,
   tidyDestQuickFolders,
   tidyRuleDialog,
@@ -46,6 +48,7 @@ import {
   type TidyRuleDraft,
 } from "../store";
 import {
+  Badge,
   Button,
   Dialog,
   Field,
@@ -290,6 +293,185 @@ function decomposeBytes(bytes: number): { amount: string; unit: SizeUnit } {
   return { amount: String(Math.max(1, Math.round(safe / SIZE_UNIT_MULTIPLIER.KB))), unit: "KB" };
 }
 
+const MAX_ACTION_STEPS = 5;
+const ACTION_ROW_PITCH = 42; // h-9 (36px) + gap-1.5 (6px)
+
+let actionStepSeq = 0;
+function nextActionStepId(): string {
+  actionStepSeq += 1;
+  return `step-${Date.now().toString(36)}-${actionStepSeq}`;
+}
+
+interface ActionStepDraft {
+  id: string;
+  kind: TidyActionKind;
+  moveBaseDir: string;
+  moveSubMode: MoveSubfolderMode;
+  moveDateSource: MoveDateSource;
+  moveDateFormat: MoveDateFormat;
+  moveCustomSubfolder: string;
+  conflictPolicy: ConflictPolicy;
+  tagColor: TagColor;
+  renameTemplate: string;
+  extractDestTemplate: string;
+  trashArchiveAfter: boolean;
+}
+
+function createDefaultActionStep(kind: TidyActionKind = "move"): ActionStepDraft {
+  return {
+    id: nextActionStepId(),
+    kind,
+    moveBaseDir: "",
+    moveSubMode: "custom",
+    moveDateSource: "now",
+    moveDateFormat: "ym",
+    moveCustomSubfolder: "",
+    conflictPolicy: "keepBoth",
+    tagColor: "blue",
+    renameTemplate: "{year}-{month}_{name}",
+    extractDestTemplate: "{name}",
+    trashArchiveAfter: false,
+  };
+}
+
+function actionToStepDraft(act: TidyAction): ActionStepDraft {
+  const base = createDefaultActionStep(act.kind);
+  if (act.kind === "move") {
+    const parsed = parseMoveDestTemplate(act.destTemplate);
+    return {
+      ...base,
+      moveBaseDir: parsed.baseDir,
+      moveSubMode: parsed.subMode,
+      moveDateSource: parsed.dateSource,
+      moveDateFormat: parsed.dateFormat,
+      moveCustomSubfolder: parsed.customSubfolder,
+      conflictPolicy: act.conflictPolicy,
+    };
+  }
+  if (act.kind === "tag") {
+    return { ...base, tagColor: act.color };
+  }
+  if (act.kind === "rename") {
+    return { ...base, renameTemplate: act.nameTemplate };
+  }
+  if (act.kind === "extract") {
+    return {
+      ...base,
+      extractDestTemplate: act.destTemplate,
+      trashArchiveAfter: act.trashArchiveAfter,
+    };
+  }
+  return base;
+}
+
+function stepDraftToAction(step: ActionStepDraft): TidyAction {
+  switch (step.kind) {
+    case "move":
+      return {
+        kind: "move",
+        destTemplate: composeMoveDestTemplate(
+          step.moveBaseDir,
+          step.moveSubMode,
+          step.moveDateSource,
+          step.moveDateFormat,
+          step.moveCustomSubfolder,
+        ),
+        conflictPolicy: step.conflictPolicy,
+      };
+    case "tag":
+      return { kind: "tag", color: step.tagColor };
+    case "rename":
+      return { kind: "rename", nameTemplate: step.renameTemplate.trim() };
+    case "extract":
+      return {
+        kind: "extract",
+        destTemplate: step.extractDestTemplate.trim() || "{name}",
+        trashArchiveAfter: step.trashArchiveAfter,
+      };
+    case "trash":
+      return { kind: "trash" };
+  }
+}
+
+function moveHintKeyForStep(step: ActionStepDraft): string {
+  if (step.moveSubMode === "date") {
+    if (step.moveDateSource === "now") {
+      return step.moveDateFormat === "ymd"
+        ? t("tidyRules.editor.subModeHint.dateNowYmd")
+        : t("tidyRules.editor.subModeHint.dateNowYm");
+    }
+    return step.moveDateFormat === "ymd"
+      ? t("tidyRules.editor.subModeHint.dateModYmd")
+      : t("tidyRules.editor.subModeHint.dateModYm");
+  }
+  return t(`tidyRules.editor.subModeHint.${step.moveSubMode}`);
+}
+
+function formatActionStepSummary(step: ActionStepDraft): string {
+  switch (step.kind) {
+    case "move": {
+      const baseLabel = step.moveBaseDir.trim()
+        ? step.moveBaseDir.trim()
+        : t("tidyRules.editor.currentFolderShort");
+      let subLabel = "";
+      if (step.moveSubMode === "custom") {
+        subLabel = step.moveCustomSubfolder.trim() || t("tidyRules.editor.unsetSubfolder");
+      } else if (step.moveSubMode === "date") {
+        const src = t(
+          step.moveDateSource === "now"
+            ? "tidyRules.editor.dateSourceNow"
+            : "tidyRules.editor.dateSourceModified",
+        );
+        const fmt = t(
+          step.moveDateFormat === "ymd"
+            ? "tidyRules.editor.dateFormatYmd"
+            : "tidyRules.editor.dateFormatYm",
+        );
+        subLabel = `${src} ${fmt}`;
+      } else if (step.moveSubMode === "ext") {
+        subLabel = t("tidyRules.editor.tplExt");
+      }
+      return subLabel ? `${baseLabel} · ${subLabel}` : baseLabel;
+    }
+    case "tag":
+      return t("tidyRules.actionSummary.tag", { color: t(`tags.${step.tagColor}`) });
+    case "rename":
+      return step.renameTemplate.trim() || t("tidyRules.editor.unsetTemplate");
+    case "extract": {
+      const rawDest = step.extractDestTemplate.trim() || "{name}";
+      const destLabel =
+        rawDest === "{name}"
+          ? t("tidyRules.editor.tplExtractSameName")
+          : rawDest === "{category}\\{name}"
+            ? t("tidyRules.editor.tplExtractCategory")
+            : rawDest;
+      return step.trashArchiveAfter
+        ? `${destLabel} · ${t("tidyRules.editor.extractTrashShort")}`
+        : destLabel;
+    }
+    case "trash":
+      return t("tidyRules.actionSummary.trash");
+  }
+}
+
+function validateActionStepDraft(step: ActionStepDraft): string | null {
+  const act = stepDraftToAction(step);
+  if (act.kind === "move" && !act.destTemplate.trim()) {
+    return t("tidyRules.errors.destRequired");
+  }
+  if (act.kind === "rename" && !act.nameTemplate.trim()) {
+    return t("tidyRules.errors.renameTemplateRequired");
+  }
+  return null;
+}
+
+type StepEditorModalState = {
+  mode: "add" | "edit";
+  stepIndex: number;
+  draft: ActionStepDraft;
+  error: string | null;
+} | null;
+
 export function TidyRuleDialog() {
   const name = signal("");
   const enabled = signal(true);
@@ -300,17 +482,10 @@ export function TidyRuleDialog() {
   const matchMode = signal<SmartMatchMode>("all");
   const selectConditions = signal(false);
   const conditions = signal<SmartCondition[]>([]);
-  const actionKind = signal<TidyActionKind>("move");
-  const moveBaseDir = signal("");
-  const moveSubMode = signal<MoveSubfolderMode>("custom");
-  const moveDateSource = signal<MoveDateSource>("now");
-  const moveDateFormat = signal<MoveDateFormat>("ym");
-  const moveCustomSubfolder = signal("");
-  const conflictPolicy = signal<ConflictPolicy>("keepBoth");
-  const tagColor = signal<TagColor>("blue");
-  const renameTemplate = signal("{year}-{month}_{name}");
-  const extractDestTemplate = signal("{name}");
-  const trashArchiveAfter = signal(false);
+  const actionSteps = signal<ActionStepDraft[]>([createDefaultActionStep("move")]);
+  const stepEditor = signal<StepEditorModalState>(null);
+  const draggingStepId = signal<string | null>(null);
+  const draggingStepOffsetY = signal(0);
   const error = signal<string | null>(null);
   const pickingFolder = signal(false);
   let nameInput: InputRef | undefined;
@@ -353,6 +528,9 @@ export function TidyRuleDialog() {
   effect(() => {
     const dlg = tidyRuleDialog();
     error.set(null);
+    stepEditor.set(null);
+    draggingStepId.set(null);
+    draggingStepOffsetY.set(0);
     pickingFolder.set(false);
     if (!dlg) return;
 
@@ -375,23 +553,7 @@ export function TidyRuleDialog() {
           ? existing.conditions.map((c) => ({ ...c }))
           : [createDefaultCondition("extension")];
       conditions.set(existing.selectConditions ? sortConditionsSelectedFirst(loaded) : loaded);
-      actionKind.set(existing.action.kind);
-      if (existing.action.kind === "move") {
-        const parsed = parseMoveDestTemplate(existing.action.destTemplate);
-        moveBaseDir.set(parsed.baseDir);
-        moveSubMode.set(parsed.subMode);
-        moveDateSource.set(parsed.dateSource);
-        moveDateFormat.set(parsed.dateFormat);
-        moveCustomSubfolder.set(parsed.customSubfolder);
-        conflictPolicy.set(existing.action.conflictPolicy);
-      } else if (existing.action.kind === "tag") {
-        tagColor.set(existing.action.color);
-      } else if (existing.action.kind === "rename") {
-        renameTemplate.set(existing.action.nameTemplate);
-      } else if (existing.action.kind === "extract") {
-        extractDestTemplate.set(existing.action.destTemplate);
-        trashArchiveAfter.set(existing.action.trashArchiveAfter);
-      }
+      actionSteps.set(getTidyRuleActions(existing).map(actionToStepDraft));
     } else {
       const defaultDir =
         dlg.initialFolder ??
@@ -406,17 +568,7 @@ export function TidyRuleDialog() {
       matchMode.set("all");
       selectConditions.set(false);
       conditions.set([createDefaultCondition("extension")]);
-      actionKind.set("move");
-      moveBaseDir.set("");
-      moveSubMode.set("custom");
-      moveDateSource.set("now");
-      moveDateFormat.set("ym");
-      moveCustomSubfolder.set("");
-      conflictPolicy.set("keepBoth");
-      tagColor.set("blue");
-      renameTemplate.set("{year}-{month}_{name}");
-      extractDestTemplate.set("{name}");
-      trashArchiveAfter.set(false);
+      actionSteps.set([createDefaultActionStep("move")]);
     }
     setTimeout(() => nameInput?.focus(), 0);
   });
@@ -442,95 +594,212 @@ export function TidyRuleDialog() {
     }
   };
 
-  const updateMoveBaseDir = (val: string) => {
-    moveBaseDir.set(val);
-    if (!val.trim() && moveSubMode() === "none") {
-      moveSubMode.set("custom");
+  const openAddActionStepModal = () => {
+    const cur = actionSteps();
+    if (cur.length >= MAX_ACTION_STEPS) return;
+    if (cur[cur.length - 1]?.kind === "trash") return;
+    const used = new Set(cur.map((s) => s.kind));
+    const nextKind: TidyActionKind = !used.has("tag")
+      ? "tag"
+      : !used.has("move")
+        ? "move"
+        : !used.has("rename")
+          ? "rename"
+          : "tag";
+    stepEditor.set({
+      mode: "add",
+      stepIndex: cur.length,
+      draft: createDefaultActionStep(nextKind),
+      error: null,
+    });
+  };
+
+  const openEditActionStepModal = (index: number) => {
+    const target = actionSteps()[index];
+    if (!target) return;
+    stepEditor.set({
+      mode: "edit",
+      stepIndex: index,
+      draft: { ...target },
+      error: null,
+    });
+  };
+
+  const closeStepEditorModal = () => {
+    stepEditor.set(null);
+  };
+
+  const patchEditingStep = (patch: Partial<ActionStepDraft>) => {
+    stepEditor.update((cur) => {
+      if (!cur) return cur;
+      return { ...cur, draft: { ...cur.draft, ...patch }, error: null };
+    });
+  };
+
+  const updateEditingStepMoveBaseDir = (val: string) => {
+    stepEditor.update((cur) => {
+      if (!cur) return cur;
+      const nextMode =
+        !val.trim() && cur.draft.moveSubMode === "none" ? "custom" : cur.draft.moveSubMode;
+      return {
+        ...cur,
+        draft: { ...cur.draft, moveBaseDir: val, moveSubMode: nextMode },
+        error: null,
+      };
+    });
+  };
+
+  const commitStepEditorModal = () => {
+    const cur = stepEditor();
+    if (!cur) return;
+    const err = validateActionStepDraft(cur.draft);
+    if (err) {
+      stepEditor.set({ ...cur, error: err });
+      return;
     }
+    if (cur.draft.kind === "move") {
+      const otherHasMove = actionSteps().some(
+        (s, idx) => s.kind === "move" && (cur.mode === "add" || idx !== cur.stepIndex),
+      );
+      if (otherHasMove) {
+        stepEditor.set({ ...cur, error: t("tidyRules.errors.multipleMoveSteps") });
+        return;
+      }
+    }
+    if (cur.mode === "add") {
+      actionSteps.update((list) => [...list, { ...cur.draft }]);
+    } else {
+      actionSteps.update((list) =>
+        list.map((s, idx) => (idx === cur.stepIndex ? { ...cur.draft } : s)),
+      );
+    }
+    stepEditor.set(null);
     if (error()) error.set(null);
   };
 
-  const pickDestFolder = async () => {
-    if (pickingFolder()) return;
+  const removeActionStep = (id: string) => {
+    actionSteps.update((list) => (list.length <= 1 ? list : list.filter((s) => s.id !== id)));
+    if (error()) error.set(null);
+  };
+
+  const reorderActionStep = (stepId: string, targetIndex: number) => {
+    actionSteps.update((list) => {
+      const from = list.findIndex((s) => s.id === stepId);
+      if (from < 0) return list;
+      const clamped = Math.max(0, Math.min(list.length - 1, targetIndex));
+      if (from === clamped) return list;
+      const copy = [...list];
+      const [moved] = copy.splice(from, 1);
+      copy.splice(clamped, 0, moved);
+      return copy;
+    });
+    if (error()) error.set(null);
+  };
+
+  const moveActionStep = (index: number, delta: -1 | 1) => {
+    const target = actionSteps()[index];
+    if (!target) return;
+    reorderActionStep(target.id, index + delta);
+  };
+
+  const pickDestFolderForEditingStep = async () => {
+    const cur = stepEditor();
+    if (!cur || pickingFolder()) return;
     pickingFolder.set(true);
     try {
       const picked = await OsShell.pickFolder(
-        moveBaseDir().trim() || targetFolder().trim() || FileSystem.homeDir(),
+        cur.draft.moveBaseDir.trim() || targetFolder().trim() || FileSystem.homeDir(),
         t("tidyRules.editor.pickDestFolderTitle"),
       );
       if (picked) {
-        moveBaseDir.set(picked);
-        if (error()) error.set(null);
+        updateEditingStepMoveBaseDir(picked);
       }
     } catch (err) {
-      error.set(err instanceof Error ? err.message : String(err));
+      stepEditor.update((s) =>
+        s ? { ...s, error: err instanceof Error ? err.message : String(err) } : s,
+      );
     } finally {
       pickingFolder.set(false);
     }
   };
 
-  const pickCustomDestQuickFolder = async () => {
-    if (pickingFolder()) return;
+  const pickCustomDestQuickFolderForEditingStep = async () => {
+    const cur = stepEditor();
+    if (!cur || pickingFolder()) return;
     pickingFolder.set(true);
     try {
       const picked = await OsShell.pickFolder(
-        moveBaseDir().trim() || targetFolder().trim() || FileSystem.homeDir(),
+        cur.draft.moveBaseDir.trim() || targetFolder().trim() || FileSystem.homeDir(),
         t("smartCollections.editor.pickQuickFolderTitle"),
       );
       if (picked) {
         addTidyDestQuickFolder(picked);
-        updateMoveBaseDir(picked);
+        updateEditingStepMoveBaseDir(picked);
       }
     } catch (err) {
-      error.set(err instanceof Error ? err.message : String(err));
+      stepEditor.update((s) =>
+        s ? { ...s, error: err instanceof Error ? err.message : String(err) } : s,
+      );
     } finally {
       pickingFolder.set(false);
     }
   };
 
-  const composedMoveDestTemplate = () =>
-    composeMoveDestTemplate(
-      moveBaseDir(),
-      moveSubMode(),
-      moveDateSource(),
-      moveDateFormat(),
-      moveCustomSubfolder(),
-    );
+  const previewPipelineSteps = (steps: readonly ActionStepDraft[]) => {
+    const hasExtract = steps.some((s) => s.kind === "extract");
+    const initial = hasExtract ? sampleArchiveEntry() : sampleDocumentEntry();
+    const base = targetFolder().trim() || FileSystem.homeDir();
+    let curEntry: FileEntry = initial;
+    let curDir = base;
+    let curName = initial.name;
+    const segments: string[] = [initial.name];
 
-  const moveSubModeHintText = () => {
-    const mode = moveSubMode();
-    if (mode === "date") {
-      if (moveDateSource() === "now") {
-        return moveDateFormat() === "ymd"
-          ? t("tidyRules.editor.subModeHint.dateNowYmd")
-          : t("tidyRules.editor.subModeHint.dateNowYm");
+    for (const step of steps) {
+      const act = stepDraftToAction(step);
+      if (act.kind === "move") {
+        const destDir = act.destTemplate
+          ? resolveTidyDestDir(act.destTemplate, curEntry, base)
+          : base;
+        curDir = destDir;
+        curEntry = { ...curEntry, path: `${destDir}\\${curName}` };
+        segments.push(formatPreviewDest(curDir, base, curName));
+      } else if (act.kind === "rename") {
+        const renamed = resolveTidyRenameTarget(act.nameTemplate || "{name}", curEntry);
+        if (renamed) {
+          curName = renamed;
+          curEntry = { ...curEntry, name: curName, path: `${curDir}\\${curName}` };
+          segments.push(
+            segments.length > 1 ? formatPreviewDest(curDir, base, curName) : curName,
+          );
+        }
+      } else if (act.kind === "tag") {
+        segments.push(`+${t(`tags.${act.color}`)}`);
+      } else if (act.kind === "extract") {
+        const extractedDir = resolveTidyDestDir(act.destTemplate || "{name}", curEntry, curDir);
+        segments.push(
+          t("tidyRules.editor.previewExtractTo", {
+            dest: formatPreviewDest(extractedDir, base),
+          }),
+        );
+        if (act.trashArchiveAfter) {
+          segments.push(t("tidyRules.editor.previewTrashSource"));
+          break;
+        }
+      } else if (act.kind === "trash") {
+        segments.push(t("common.recycleBin"));
+        break;
       }
-      return moveDateFormat() === "ymd"
-        ? t("tidyRules.editor.subModeHint.dateModYmd")
-        : t("tidyRules.editor.subModeHint.dateModYm");
     }
-    return t(`tidyRules.editor.subModeHint.${mode}`);
+
+    return segments.join(" → ");
   };
 
-  const movePreviewText = () => {
-    const sample = sampleDocumentEntry();
-    const base = targetFolder().trim() || FileSystem.homeDir();
-    const tpl = composedMoveDestTemplate();
-    const dir = tpl ? resolveTidyDestDir(tpl, sample, base) : base;
-    return `${sample.name} → ${formatPreviewDest(dir, base, sample.name)}`;
-  };
+  const pipelinePreviewText = () => previewPipelineSteps(actionSteps());
 
-  const renamePreviewText = () => {
-    const sample = sampleDocumentEntry();
-    const renamed = resolveTidyRenameTarget(renameTemplate() || "{name}", sample);
-    return `${sample.name} → ${renamed}`;
-  };
-
-  const extractPreviewText = () => {
-    const sample = sampleArchiveEntry();
-    const base = targetFolder().trim() || FileSystem.homeDir();
-    const dir = resolveTidyDestDir(extractDestTemplate() || "{name}", sample, base);
-    return `${sample.name} → ${formatPreviewDest(dir, base)}`;
+  const editingStepPreviewText = () => {
+    const cur = stepEditor();
+    if (!cur) return "";
+    return previewPipelineSteps([cur.draft]);
   };
 
   const updateCondition = (id: string, patch: Partial<SmartCondition>) => {
@@ -583,32 +852,10 @@ export function TidyRuleDialog() {
   const selectedConditionCount = () =>
     conditions().filter((c) => c.enabled !== false).length;
 
-  const buildAction = (): TidyAction => {
-    switch (actionKind()) {
-      case "move":
-        return {
-          kind: "move",
-          destTemplate: composedMoveDestTemplate(),
-          conflictPolicy: conflictPolicy(),
-        };
-      case "tag":
-        return { kind: "tag", color: tagColor() };
-      case "rename":
-        return { kind: "rename", nameTemplate: renameTemplate().trim() };
-      case "extract":
-        return {
-          kind: "extract",
-          destTemplate: extractDestTemplate().trim() || "{name}",
-          trashArchiveAfter: trashArchiveAfter(),
-        };
-      case "trash":
-        return { kind: "trash" };
-    }
-  };
-
   const handleSave = () => {
     const dlg = tidyRuleDialog();
     if (!dlg) return;
+    const actions = actionSteps().map(stepDraftToAction);
     const draft: TidyRuleDraft = {
       name: name(),
       enabled: enabled(),
@@ -619,9 +866,13 @@ export function TidyRuleDialog() {
       matchMode: matchMode(),
       selectConditions: selectConditions(),
       conditions: conditions(),
-      action: buildAction(),
+      action: actions[0],
+      actions,
     };
-    const validationErr = validateTidyRuleDraft(draft);
+    const validationErr = validateTidyRuleDraft(
+      draft,
+      dlg.mode === "edit" ? dlg.ruleId : undefined,
+    );
     if (validationErr) {
       error.set(validationErr);
       return;
@@ -1175,489 +1426,177 @@ export function TidyRuleDialog() {
           </View>
         </View>
 
-        {/* 4. Action */}
+        {/* 4. Multi-step Action Summary List (compact rows + sub-dialog detail editor) */}
         <View class="gap-2.5 rounded-lg border border-border bg-background/50 p-3">
-          <Text class="text-xs font-semibold text-foreground">
-            {t("tidyRules.editor.actionTitle")}
-          </Text>
-          <View class="flex-row flex-wrap gap-1.5">
-            <Each of={ACTION_KINDS} key={(k) => k}>
-              {(k) => {
-                const selected = () => actionKind() === k();
+          <View class="flex-row items-center justify-between gap-2">
+            <View class="flex-row items-center gap-2">
+              <Text class="text-xs font-semibold text-foreground">
+                {t("tidyRules.editor.actionTitle")}
+              </Text>
+              <If when={actionSteps().length > 1}>
+                <Badge
+                  label={t("tidyRules.editor.stepCountBadge", { count: actionSteps().length })}
+                />
+              </If>
+            </View>
+            <Button
+              testID="tidy-add-action-btn"
+              label={t("tidyRules.editor.addAction")}
+              icon="plus"
+              variant="outline"
+              size="xs"
+              disabled={
+                actionSteps().length >= MAX_ACTION_STEPS ||
+                actionSteps()[actionSteps().length - 1]?.kind === "trash"
+              }
+              onPress={openAddActionStepModal}
+            />
+          </View>
+
+          <View class="gap-1.5">
+            <Each of={actionSteps()} key={(s) => s.id}>
+              {(step, idx) => {
+                let dragStartPageY = 0;
+                let dragOriginIdx = 0;
+                const isMulti = () => actionSteps().length > 1;
+                const isDragging = () => draggingStepId() === step().id;
                 return (
-                  <BaseButton
-                    testID={`tidy-action-kind-${k()}`}
-                    selected={selected()}
-                    accessibilityLabel={t(`tidyRules.actionKinds.${k()}`)}
-                    onPress={() => actionKind.set(k())}
-                    class={`h-7 flex-1 min-w-20 items-center justify-center rounded-(--radius) border px-2 focus-visible:outline-2 focus-visible:outline-ring ${
-                      selected()
-                        ? "border-primary bg-accent"
-                        : "border-border bg-card hover:bg-muted"
-                    } ${MOTION_CLASSES.hoverWash}`}
+                  <View
+                    testID={`tidy-action-step-${idx()}`}
+                    style={{
+                      zIndex: isDragging() ? 10 : 0,
+                      transform: isDragging()
+                        ? [{ translateY: draggingStepOffsetY() }]
+                        : undefined,
+                    }}
+                    class={`h-9 flex-row items-center gap-2 rounded-(--radius) border px-2 ${
+                      isDragging()
+                        ? "border-primary bg-accent shadow-md"
+                        : "border-border bg-card hover:bg-muted/60"
+                    }`}
                   >
-                    <Text
-                      class={`text-xs ${
-                        selected() ? "font-semibold text-foreground" : "text-muted-foreground"
-                      }`}
+                    <If when={isMulti()}>
+                      <View
+                        testID={`tidy-drag-step-${idx()}`}
+                        focusable
+                        accessibilityLabel={t("tidyRules.editor.dragStepA11y", {
+                          index: idx() + 1,
+                        })}
+                        style={{ cursor: isDragging() ? "grabbing" : "grab" }}
+                        onStartShouldSetResponder={() => actionSteps().length > 1}
+                        onMoveShouldSetResponder={() => actionSteps().length > 1}
+                        onResponderTerminationRequest={() => false}
+                        onResponderGrant={(e) => {
+                          dragStartPageY = e.pageY;
+                          dragOriginIdx = actionSteps().findIndex((s) => s.id === step().id);
+                          draggingStepId.set(step().id);
+                          draggingStepOffsetY.set(0);
+                          return true;
+                        }}
+                        onResponderMove={(e) => {
+                          const list = actionSteps();
+                          if (list.length <= 1) return;
+                          const dy = e.pageY - dragStartPageY;
+                          const targetIdx = Math.max(
+                            0,
+                            Math.min(
+                              list.length - 1,
+                              dragOriginIdx + Math.round(dy / ACTION_ROW_PITCH),
+                            ),
+                          );
+                          reorderActionStep(step().id, targetIdx);
+                          const residual = dy - (targetIdx - dragOriginIdx) * ACTION_ROW_PITCH;
+                          draggingStepOffsetY.set(
+                            Math.max(
+                              -ACTION_ROW_PITCH * 0.6,
+                              Math.min(ACTION_ROW_PITCH * 0.6, residual),
+                            ),
+                          );
+                        }}
+                        onResponderRelease={() => {
+                          draggingStepId.set(null);
+                          draggingStepOffsetY.set(0);
+                        }}
+                        onResponderTerminate={() => {
+                          draggingStepId.set(null);
+                          draggingStepOffsetY.set(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowUp") {
+                            moveActionStep(idx(), -1);
+                          } else if (e.key === "ArrowDown") {
+                            moveActionStep(idx(), 1);
+                          }
+                        }}
+                        class="h-full w-5 shrink-0 items-center justify-center opacity-60 hover:opacity-100 focus-visible:outline-none"
+                      >
+                        <Icon name="grip-vertical" size={14} tone="muted" />
+                      </View>
+                    </If>
+
+                    <BaseButton
+                      testID={`tidy-edit-step-row-${idx()}`}
+                      accessibilityLabel={t("tidyRules.editor.editStepA11y", { index: idx() + 1 })}
+                      onPress={() => openEditActionStepModal(idx())}
+                      class={`h-full flex-1 min-w-0 flex-row items-center gap-2 rounded-sm hover:opacity-85 focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
                     >
-                      {t(`tidyRules.actionKinds.${k()}`)}
-                    </Text>
-                  </BaseButton>
+                      <View class="size-5 shrink-0 items-center justify-center rounded-full bg-primary/12">
+                        <Text class="text-[11px] font-semibold text-primary tabular-nums">
+                          {idx() + 1}
+                        </Text>
+                      </View>
+                      <Badge
+                        label={t(`tidyRules.actionKinds.${step().kind}`)}
+                        class="shrink-0"
+                      />
+                      <If when={step().kind === "tag"}>
+                        <View
+                          style={{ backgroundColor: tagDef(step().tagColor).hex }}
+                          class="size-2.5 shrink-0 rounded-full"
+                        />
+                      </If>
+                      <TruncatedText
+                        text={formatActionStepSummary(step())}
+                        class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+                      />
+                    </BaseButton>
+
+                    <View class="shrink-0 flex-row items-center gap-0.5">
+                      <IconButton
+                        testID={`tidy-edit-step-btn-${idx()}`}
+                        icon="pencil"
+                        size="xs"
+                        tooltip={t("tidyRules.editor.configureStep")}
+                        accessibilityLabel={t("tidyRules.editor.configureStep")}
+                        onPress={() => openEditActionStepModal(idx())}
+                      />
+                      <If when={isMulti()}>
+                        <IconButton
+                          testID={`tidy-remove-step-${idx()}`}
+                          icon="x"
+                          size="xs"
+                          tooltip={t("common.delete")}
+                          accessibilityLabel={t("common.delete")}
+                          onPress={() => removeActionStep(step().id)}
+                        />
+                      </If>
+                    </View>
+                  </View>
                 );
               }}
             </Each>
           </View>
 
-          <If when={actionKind() === "move"}>
-            <View class="gap-2.5">
-              {/* 1. Destination base folder (optional: empty = organize inside current folder) */}
-              <View class="gap-1">
-                <Text class="text-xs font-medium text-foreground">
-                  {t("tidyRules.editor.destBaseLabel")}
-                </Text>
-                <View class="flex-row items-center gap-2">
-                  <Input
-                    testID="tidy-action-dest-input"
-                    value={moveBaseDir()}
-                    onChange={updateMoveBaseDir}
-                    placeholder={t("tidyRules.editor.destBasePlaceholder")}
-                    accessibilityLabel={t("tidyRules.editor.destBaseLabel")}
-                    class="h-8 flex-1 text-xs"
-                  />
-                  <If when={moveBaseDir().trim().length > 0}>
-                    <IconButton
-                      icon="x"
-                      size="xs"
-                      tooltip={t("tidyRules.editor.useCurrentFolder")}
-                      accessibilityLabel={t("tidyRules.editor.useCurrentFolder")}
-                      onPress={() => updateMoveBaseDir("")}
-                    />
-                  </If>
-                  <Button
-                    label={t("tidyRules.editor.browse")}
-                    icon="folder-open"
-                    variant="outline"
-                    size="xs"
-                    disabled={pickingFolder()}
-                    onPress={() => void pickDestFolder()}
-                  />
-                </View>
-                <View class="flex-row flex-wrap items-center gap-1.5 pt-0.5">
-                  <Text class="text-[11px] text-muted-foreground">
-                    {t("smartCollections.editor.savedQuickAdd")}:
-                  </Text>
-                  <Each of={customDestQuickFolders()} key={(q) => q.path}>
-                    {(q) => (
-                      <View class="h-6 flex-row items-center rounded-full border border-border bg-card pl-2 pr-1">
-                        <BaseButton
-                          tooltip={<TooltipBubble label={q().path} />}
-                          accessibilityLabel={q().label}
-                          onPress={() => updateMoveBaseDir(q().path)}
-                          class={`h-full flex-row items-center gap-1 pr-1 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
-                        >
-                          <Text class="max-w-[120px] truncate text-[11px] text-foreground">
-                            {q().label}
-                          </Text>
-                        </BaseButton>
-                        <BaseButton
-                          tooltip={
-                            <TooltipBubble
-                              label={t("smartCollections.editor.removeQuickFolder", {
-                                name: q().label,
-                              })}
-                            />
-                          }
-                          accessibilityLabel={t("smartCollections.editor.removeQuickFolder", {
-                            name: q().label,
-                          })}
-                          onPress={() => removeTidyDestQuickFolder(q().path)}
-                          class={`size-4 items-center justify-center rounded-full hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
-                        >
-                          <Icon name="x" size={9} tone="muted" />
-                        </BaseButton>
-                      </View>
-                    )}
-                  </Each>
-                  <BaseButton
-                    testID="tidy-dest-quick-add-custom-btn"
-                    disabled={pickingFolder()}
-                    accessibilityLabel={t("smartCollections.editor.pickQuickFolderTitle")}
-                    onPress={() => void pickCustomDestQuickFolder()}
-                    class={`h-6 flex-row items-center gap-1 rounded-full border border-dashed border-border bg-transparent px-2 hover:border-primary/60 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
-                  >
-                    <Icon name="folder-plus" size={10} tone="muted" />
-                    <Text class="text-[11px] text-muted-foreground">
-                      {t("smartCollections.editor.addQuickFolder")}
-                    </Text>
-                  </BaseButton>
-                </View>
-              </View>
-
-              {/* 2. Subfolder grouping mode (plain-language choices, no template syntax exposed) */}
-              <View class="gap-1.5">
-                <Text class="text-xs font-medium text-foreground">
-                  {t("tidyRules.editor.subfolderModeLabel")}
-                </Text>
-                <View class="flex-row flex-wrap items-center gap-1.5">
-                  <Each of={MOVE_SUBFOLDER_OPTIONS} key={(opt) => opt.id}>
-                    {(opt) => {
-                      const visible = () => !opt().requireBase || moveBaseDir().trim().length > 0;
-                      const active = () => moveSubMode() === opt().id;
-                      return (
-                        <If when={visible()}>
-                          <BaseButton
-                            testID={`tidy-submode-${opt().id}`}
-                            selected={active()}
-                            accessibilityLabel={t(opt().labelKey)}
-                            onPress={() => {
-                              moveSubMode.set(opt().id);
-                              if (error()) error.set(null);
-                            }}
-                            class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
-                              active()
-                                ? "border-primary bg-accent"
-                                : "border-border bg-card hover:bg-muted"
-                            } ${MOTION_CLASSES.hoverWash}`}
-                          >
-                            <Text
-                              class={`text-[11px] ${
-                                active()
-                                  ? "font-medium text-foreground"
-                                  : "text-muted-foreground"
-                              }`}
-                            >
-                              {t(opt().labelKey)}
-                            </Text>
-                          </BaseButton>
-                        </If>
-                      );
-                    }}
-                  </Each>
-                </View>
-
-                <If when={moveSubMode() === "date"}>
-                  <View class="flex-row flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
-                    <View class="flex-row items-center gap-1.5">
-                      <Text class="text-[11px] text-muted-foreground">
-                        {t("tidyRules.editor.dateSourceLabel")}:
-                      </Text>
-                      <BaseButton
-                        testID="tidy-date-src-now"
-                        selected={moveDateSource() === "now"}
-                        accessibilityLabel={t("tidyRules.editor.dateSourceNow")}
-                        onPress={() => moveDateSource.set("now")}
-                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
-                          moveDateSource() === "now"
-                            ? "border-primary bg-accent"
-                            : "border-border bg-card hover:bg-muted"
-                        } ${MOTION_CLASSES.hoverWash}`}
-                      >
-                        <Text
-                          class={`text-[11px] ${
-                            moveDateSource() === "now"
-                              ? "font-medium text-foreground"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          {t("tidyRules.editor.dateSourceNow")}
-                        </Text>
-                      </BaseButton>
-                      <BaseButton
-                        testID="tidy-date-src-modified"
-                        selected={moveDateSource() === "modified"}
-                        accessibilityLabel={t("tidyRules.editor.dateSourceModified")}
-                        onPress={() => moveDateSource.set("modified")}
-                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
-                          moveDateSource() === "modified"
-                            ? "border-primary bg-accent"
-                            : "border-border bg-card hover:bg-muted"
-                        } ${MOTION_CLASSES.hoverWash}`}
-                      >
-                        <Text
-                          class={`text-[11px] ${
-                            moveDateSource() === "modified"
-                              ? "font-medium text-foreground"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          {t("tidyRules.editor.dateSourceModified")}
-                        </Text>
-                      </BaseButton>
-                    </View>
-
-                    <View class="flex-row items-center gap-1.5">
-                      <Text class="text-[11px] text-muted-foreground">
-                        {t("tidyRules.editor.dateFormatLabel")}:
-                      </Text>
-                      <BaseButton
-                        testID="tidy-date-fmt-ym"
-                        selected={moveDateFormat() === "ym"}
-                        accessibilityLabel={t("tidyRules.editor.dateFormatYm")}
-                        onPress={() => moveDateFormat.set("ym")}
-                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
-                          moveDateFormat() === "ym"
-                            ? "border-primary bg-accent"
-                            : "border-border bg-card hover:bg-muted"
-                        } ${MOTION_CLASSES.hoverWash}`}
-                      >
-                        <Text
-                          class={`text-[11px] ${
-                            moveDateFormat() === "ym"
-                              ? "font-medium text-foreground"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          {t("tidyRules.editor.dateFormatYm")}
-                        </Text>
-                      </BaseButton>
-                      <BaseButton
-                        testID="tidy-date-fmt-ymd"
-                        selected={moveDateFormat() === "ymd"}
-                        accessibilityLabel={t("tidyRules.editor.dateFormatYmd")}
-                        onPress={() => moveDateFormat.set("ymd")}
-                        class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
-                          moveDateFormat() === "ymd"
-                            ? "border-primary bg-accent"
-                            : "border-border bg-card hover:bg-muted"
-                        } ${MOTION_CLASSES.hoverWash}`}
-                      >
-                        <Text
-                          class={`text-[11px] ${
-                            moveDateFormat() === "ymd"
-                              ? "font-medium text-foreground"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          {t("tidyRules.editor.dateFormatYmd")}
-                        </Text>
-                      </BaseButton>
-                    </View>
-                  </View>
-                </If>
-
-                <If when={moveSubMode() === "custom"}>
-                  <Input
-                    testID="tidy-action-custom-subfolder-input"
-                    value={moveCustomSubfolder()}
-                    onChange={(val) => {
-                      moveCustomSubfolder.set(val);
-                      if (error()) error.set(null);
-                    }}
-                    placeholder={t("tidyRules.editor.customSubfolderPlaceholder")}
-                    accessibilityLabel={t("tidyRules.editor.subModeCustom")}
-                    class="h-8 text-xs"
-                  />
-                </If>
-              </View>
-
-              {/* 3. Plain-language mode explanation + live example preview */}
-              <View class="gap-1 rounded-(--radius) bg-muted/60 px-2.5 py-2">
-                <Text class="text-[11px] text-muted-foreground">
-                  {moveSubModeHintText()}
-                </Text>
-                <View class="flex-row items-center gap-1.5">
-                  <Icon name="eye" size={12} tone="primary" class="shrink-0" />
-                  <Text class="shrink-0 text-[11px] text-muted-foreground">
-                    {t("tidyRules.editor.previewExample")}:
-                  </Text>
-                  <TruncatedText
-                    text={movePreviewText()}
-                    class="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground"
-                  />
-                </View>
-              </View>
-
-              {/* 4. Conflict policy */}
-              <View class="flex-row items-center gap-2 pt-0.5">
-                <Text class="text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.conflictLabel")}:
-                </Text>
-                <Each of={CONFLICT_POLICIES} key={(cp) => cp}>
-                  {(cp) => (
-                    <BaseButton
-                      selected={conflictPolicy() === cp()}
-                      accessibilityLabel={t(`tidyRules.conflict.${cp()}`)}
-                      onPress={() => conflictPolicy.set(cp())}
-                      class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
-                        conflictPolicy() === cp()
-                          ? "border-primary bg-accent"
-                          : "border-border bg-card hover:bg-muted"
-                      } ${MOTION_CLASSES.hoverWash}`}
-                    >
-                      <Text class="text-[11px] text-foreground">
-                        {t(`tidyRules.conflict.${cp()}`)}
-                      </Text>
-                    </BaseButton>
-                  )}
-                </Each>
-              </View>
-            </View>
-          </If>
-
-          <If when={actionKind() === "tag"}>
-            <View class="flex-row items-center gap-2">
-              <Text class="text-xs text-muted-foreground">
-                {t("tidyRules.editor.pickTagColor")}:
-              </Text>
-              <Each of={TAG_COLORS} key={(tc) => tc.id}>
-                {(tc) => (
-                  <BaseButton
-                    selected={tagColor() === tc().id}
-                    accessibilityLabel={t(`tags.${tc().id}`)}
-                    onPress={() => tagColor.set(tc().id)}
-                    class={`size-7 items-center justify-center rounded-full border ${
-                      tagColor() === tc().id
-                        ? "border-primary bg-accent"
-                        : "border-transparent hover:bg-muted"
-                    }`}
-                  >
-                    <View style={{ backgroundColor: tc().hex }} class="size-3.5 rounded-full" />
-                  </BaseButton>
-                )}
-              </Each>
-            </View>
-          </If>
-
-          <If when={actionKind() === "rename"}>
-            <View class="gap-2">
-              <View class="gap-0.5">
-                <Text class="text-xs font-medium text-foreground">
-                  {t("tidyRules.editor.renameTemplateLabel")}
-                </Text>
-                <Text class="text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.renameTemplateHint")}
-                </Text>
-              </View>
-              <Input
-                value={renameTemplate()}
-                onChange={(val) => renameTemplate.set(val)}
-                placeholder="{year}-{month}_{name}"
-                accessibilityLabel={t("tidyRules.editor.renameTemplateLabel")}
-                class="h-8 text-xs"
-              />
-              <View class="flex-row flex-wrap items-center gap-1.5">
-                <Text class="text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.templatesLabel")}:
-                </Text>
-                <Each of={RENAME_TEMPLATE_PRESETS} key={(p) => p.tpl}>
-                  {(preset) => {
-                    const active = () => renameTemplate().trim() === preset().tpl;
-                    return (
-                      <BaseButton
-                        selected={active()}
-                        accessibilityLabel={t(preset().labelKey)}
-                        tooltip={<TooltipBubble label={preset().tpl} />}
-                        onPress={() => renameTemplate.set(preset().tpl)}
-                        class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
-                          active()
-                            ? "border-primary bg-accent"
-                            : "border-border bg-card hover:bg-muted"
-                        } ${MOTION_CLASSES.hoverWash}`}
-                      >
-                        <Text
-                          class={`text-[11px] ${
-                            active() ? "font-medium text-foreground" : "text-muted-foreground"
-                          }`}
-                        >
-                          {t(preset().labelKey)}
-                        </Text>
-                      </BaseButton>
-                    );
-                  }}
-                </Each>
-              </View>
-              <View class="flex-row items-center gap-1.5 rounded-(--radius) bg-muted/60 px-2.5 py-1.5">
-                <Icon name="eye" size={12} tone="primary" class="shrink-0" />
-                <Text class="shrink-0 text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.previewExample")}:
-                </Text>
-                <TruncatedText
-                  text={renamePreviewText()}
-                  class="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground"
-                />
-              </View>
-            </View>
-          </If>
-
-          <If when={actionKind() === "extract"}>
-            <View class="gap-2">
-              <View class="gap-0.5">
-                <Text class="text-xs font-medium text-foreground">
-                  {t("tidyRules.editor.extractDestLabel")}
-                </Text>
-                <Text class="text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.extractDestHint")}
-                </Text>
-              </View>
-              <Input
-                value={extractDestTemplate()}
-                onChange={(val) => extractDestTemplate.set(val)}
-                placeholder="{name}"
-                accessibilityLabel={t("tidyRules.editor.extractDestLabel")}
-                class="h-8 text-xs"
-              />
-              <View class="flex-row flex-wrap items-center gap-1.5">
-                <Text class="text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.templatesLabel")}:
-                </Text>
-                <Each of={EXTRACT_TEMPLATE_PRESETS} key={(p) => p.tpl}>
-                  {(preset) => {
-                    const active = () => extractDestTemplate().trim() === preset().tpl;
-                    return (
-                      <BaseButton
-                        selected={active()}
-                        accessibilityLabel={t(preset().labelKey)}
-                        tooltip={<TooltipBubble label={preset().tpl} />}
-                        onPress={() => extractDestTemplate.set(preset().tpl)}
-                        class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
-                          active()
-                            ? "border-primary bg-accent"
-                            : "border-border bg-card hover:bg-muted"
-                        } ${MOTION_CLASSES.hoverWash}`}
-                      >
-                        <Text
-                          class={`text-[11px] ${
-                            active() ? "font-medium text-foreground" : "text-muted-foreground"
-                          }`}
-                        >
-                          {t(preset().labelKey)}
-                        </Text>
-                      </BaseButton>
-                    );
-                  }}
-                </Each>
-              </View>
-              <View class="flex-row items-center gap-1.5 rounded-(--radius) bg-muted/60 px-2.5 py-1.5">
-                <Icon name="eye" size={12} tone="primary" class="shrink-0" />
-                <Text class="shrink-0 text-[11px] text-muted-foreground">
-                  {t("tidyRules.editor.previewExample")}:
-                </Text>
-                <TruncatedText
-                  text={extractPreviewText()}
-                  class="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground"
-                />
-              </View>
-              <View class="flex-row items-center gap-2">
-                <Switch
-                  checked={trashArchiveAfter()}
-                  onChange={({ checked }) => trashArchiveAfter.set(checked)}
-                  accessibilityLabel={t("tidyRules.editor.trashArchiveAfter")}
-                  trackClass="w-9 rounded-full bg-muted p-0.5 checked:bg-primary"
-                  thumbClass="size-3.5 rounded-full bg-card shadow-xs transition-transform checked:translate-x-4"
-                />
-                <Text class="text-xs text-foreground">
-                  {t("tidyRules.editor.trashArchiveAfter")}
-                </Text>
-              </View>
-            </View>
-          </If>
-
-          <If when={actionKind() === "trash"}>
-            <Text class="text-xs text-muted-foreground">
-              {t("tidyRules.editor.trashSafetyNote")}
+          {/* Unified end-to-end pipeline example preview */}
+          <View class="flex-row items-start gap-1.5 rounded-(--radius) bg-muted/60 px-2.5 py-2">
+            <Icon name="eye" size={12} tone="primary" class="mt-0.5 shrink-0" />
+            <Text class="shrink-0 text-[11px] leading-4 text-muted-foreground">
+              {t("tidyRules.editor.previewExample")}:
             </Text>
-          </If>
+            <Text class="min-w-0 flex-1 text-[11px] leading-4 font-medium text-foreground">
+              {pipelinePreviewText()}
+            </Text>
+          </View>
         </View>
 
         <If when={error()}>
@@ -1672,6 +1611,515 @@ export function TidyRuleDialog() {
           )}
         </If>
       </Scroll>
+    </Dialog>
+
+    {/* Sub-dialog: Focused action step detail editor */}
+    <Dialog
+      open={Boolean(stepEditor())}
+      onOpenChange={(open) => {
+        if (!open) closeStepEditorModal();
+      }}
+      title={
+        stepEditor()?.mode === "add"
+          ? t("tidyRules.editor.addActionTitle")
+          : t("tidyRules.editor.editActionTitle", {
+              index: (stepEditor()?.stepIndex ?? 0) + 1,
+            })
+      }
+      class="w-[580px]"
+      testID="tidy-step-editor-dialog"
+      footer={
+        <>
+          <Button
+            label={t("common.cancel")}
+            variant="ghost"
+            size="sm"
+            onPress={closeStepEditorModal}
+          />
+          <Button
+            testID="tidy-step-editor-save-btn"
+            label={
+              stepEditor()?.mode === "add" ? t("tidyRules.editor.addAction") : t("common.save")
+            }
+            variant="primary"
+            size="sm"
+            onPress={commitStepEditorModal}
+          />
+        </>
+      }
+    >
+      <If when={stepEditor()}>
+        {(cur) => {
+          const step = () => cur().draft;
+          return (
+            <View class="gap-3">
+              {/* Action Kind Selector */}
+              <View class="flex-row flex-wrap gap-1.5">
+                <Each of={ACTION_KINDS} key={(k) => k}>
+                  {(k) => {
+                    const selected = () => step().kind === k();
+                    return (
+                      <BaseButton
+                        testID={`tidy-action-kind-${k()}`}
+                        selected={selected()}
+                        accessibilityLabel={t(`tidyRules.actionKinds.${k()}`)}
+                        onPress={() => patchEditingStep({ kind: k() })}
+                        class={`h-7 flex-1 min-w-20 items-center justify-center rounded-(--radius) border px-2 focus-visible:outline-2 focus-visible:outline-ring ${
+                          selected()
+                            ? "border-primary bg-accent"
+                            : "border-border bg-card hover:bg-muted"
+                        } ${MOTION_CLASSES.hoverWash}`}
+                      >
+                        <Text
+                          class={`text-xs ${
+                            selected() ? "font-semibold text-foreground" : "text-muted-foreground"
+                          }`}
+                        >
+                          {t(`tidyRules.actionKinds.${k()}`)}
+                        </Text>
+                      </BaseButton>
+                    );
+                  }}
+                </Each>
+              </View>
+
+              <If when={step().kind === "move"}>
+                <View class="gap-2.5">
+                  <View class="gap-1">
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("tidyRules.editor.destBaseLabel")}
+                    </Text>
+                    <View class="flex-row items-center gap-2">
+                      <Input
+                        testID="tidy-action-dest-input"
+                        value={step().moveBaseDir}
+                        onChange={updateEditingStepMoveBaseDir}
+                        placeholder={t("tidyRules.editor.destBasePlaceholder")}
+                        accessibilityLabel={t("tidyRules.editor.destBaseLabel")}
+                        class="h-8 flex-1 text-xs"
+                      />
+                      <If when={step().moveBaseDir.trim().length > 0}>
+                        <IconButton
+                          icon="x"
+                          size="xs"
+                          tooltip={t("tidyRules.editor.useCurrentFolder")}
+                          accessibilityLabel={t("tidyRules.editor.useCurrentFolder")}
+                          onPress={() => updateEditingStepMoveBaseDir("")}
+                        />
+                      </If>
+                      <Button
+                        label={t("tidyRules.editor.browse")}
+                        icon="folder-open"
+                        variant="outline"
+                        size="xs"
+                        disabled={pickingFolder()}
+                        onPress={() => void pickDestFolderForEditingStep()}
+                      />
+                    </View>
+                    <View class="flex-row flex-wrap items-center gap-1.5 pt-0.5">
+                      <Text class="text-[11px] text-muted-foreground">
+                        {t("smartCollections.editor.savedQuickAdd")}:
+                      </Text>
+                      <Each of={customDestQuickFolders()} key={(q) => q.path}>
+                        {(q) => (
+                          <View class="h-6 flex-row items-center rounded-full border border-border bg-card pl-2 pr-1">
+                            <BaseButton
+                              tooltip={<TooltipBubble label={q().path} />}
+                              accessibilityLabel={q().label}
+                              onPress={() => updateEditingStepMoveBaseDir(q().path)}
+                              class={`h-full flex-row items-center gap-1 pr-1 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                            >
+                              <Text class="max-w-[120px] truncate text-[11px] text-foreground">
+                                {q().label}
+                              </Text>
+                            </BaseButton>
+                            <BaseButton
+                              tooltip={
+                                <TooltipBubble
+                                  label={t("smartCollections.editor.removeQuickFolder", {
+                                    name: q().label,
+                                  })}
+                                />
+                              }
+                              accessibilityLabel={t("smartCollections.editor.removeQuickFolder", {
+                                name: q().label,
+                              })}
+                              onPress={() => removeTidyDestQuickFolder(q().path)}
+                              class={`size-4 items-center justify-center rounded-full hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                            >
+                              <Icon name="x" size={9} tone="muted" />
+                            </BaseButton>
+                          </View>
+                        )}
+                      </Each>
+                      <BaseButton
+                        testID="tidy-dest-quick-add-custom-btn"
+                        disabled={pickingFolder()}
+                        accessibilityLabel={t("smartCollections.editor.pickQuickFolderTitle")}
+                        onPress={() => void pickCustomDestQuickFolderForEditingStep()}
+                        class={`h-6 flex-row items-center gap-1 rounded-full border border-dashed border-border bg-transparent px-2 hover:border-primary/60 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
+                      >
+                        <Icon name="folder-plus" size={10} tone="muted" />
+                        <Text class="text-[11px] text-muted-foreground">
+                          {t("smartCollections.editor.addQuickFolder")}
+                        </Text>
+                      </BaseButton>
+                    </View>
+                  </View>
+
+                  <View class="gap-1.5">
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("tidyRules.editor.subfolderModeLabel")}
+                    </Text>
+                    <View class="flex-row flex-wrap items-center gap-1.5">
+                      <Each of={MOVE_SUBFOLDER_OPTIONS} key={(opt) => opt.id}>
+                        {(opt) => {
+                          const visible = () =>
+                            !opt().requireBase || step().moveBaseDir.trim().length > 0;
+                          const active = () => step().moveSubMode === opt().id;
+                          return (
+                            <If when={visible()}>
+                              <BaseButton
+                                testID={`tidy-submode-${opt().id}`}
+                                selected={active()}
+                                accessibilityLabel={t(opt().labelKey)}
+                                onPress={() => patchEditingStep({ moveSubMode: opt().id })}
+                                class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
+                                  active()
+                                    ? "border-primary bg-accent"
+                                    : "border-border bg-card hover:bg-muted"
+                                } ${MOTION_CLASSES.hoverWash}`}
+                              >
+                                <Text
+                                  class={`text-[11px] ${
+                                    active()
+                                      ? "font-medium text-foreground"
+                                      : "text-muted-foreground"
+                                  }`}
+                                >
+                                  {t(opt().labelKey)}
+                                </Text>
+                              </BaseButton>
+                            </If>
+                          );
+                        }}
+                      </Each>
+                    </View>
+
+                    <If when={step().moveSubMode === "date"}>
+                      <View class="flex-row flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
+                        <View class="flex-row items-center gap-1.5">
+                          <Text class="text-[11px] text-muted-foreground">
+                            {t("tidyRules.editor.dateSourceLabel")}:
+                          </Text>
+                          <BaseButton
+                            testID="tidy-date-src-now"
+                            selected={step().moveDateSource === "now"}
+                            accessibilityLabel={t("tidyRules.editor.dateSourceNow")}
+                            onPress={() => patchEditingStep({ moveDateSource: "now" })}
+                            class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                              step().moveDateSource === "now"
+                                ? "border-primary bg-accent"
+                                : "border-border bg-card hover:bg-muted"
+                            } ${MOTION_CLASSES.hoverWash}`}
+                          >
+                            <Text
+                              class={`text-[11px] ${
+                                step().moveDateSource === "now"
+                                  ? "font-medium text-foreground"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {t("tidyRules.editor.dateSourceNow")}
+                            </Text>
+                          </BaseButton>
+                          <BaseButton
+                            testID="tidy-date-src-modified"
+                            selected={step().moveDateSource === "modified"}
+                            accessibilityLabel={t("tidyRules.editor.dateSourceModified")}
+                            onPress={() => patchEditingStep({ moveDateSource: "modified" })}
+                            class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                              step().moveDateSource === "modified"
+                                ? "border-primary bg-accent"
+                                : "border-border bg-card hover:bg-muted"
+                            } ${MOTION_CLASSES.hoverWash}`}
+                          >
+                            <Text
+                              class={`text-[11px] ${
+                                step().moveDateSource === "modified"
+                                  ? "font-medium text-foreground"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {t("tidyRules.editor.dateSourceModified")}
+                            </Text>
+                          </BaseButton>
+                        </View>
+
+                        <View class="flex-row items-center gap-1.5">
+                          <Text class="text-[11px] text-muted-foreground">
+                            {t("tidyRules.editor.dateFormatLabel")}:
+                          </Text>
+                          <BaseButton
+                            testID="tidy-date-fmt-ym"
+                            selected={step().moveDateFormat === "ym"}
+                            accessibilityLabel={t("tidyRules.editor.dateFormatYm")}
+                            onPress={() => patchEditingStep({ moveDateFormat: "ym" })}
+                            class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                              step().moveDateFormat === "ym"
+                                ? "border-primary bg-accent"
+                                : "border-border bg-card hover:bg-muted"
+                            } ${MOTION_CLASSES.hoverWash}`}
+                          >
+                            <Text
+                              class={`text-[11px] ${
+                                step().moveDateFormat === "ym"
+                                  ? "font-medium text-foreground"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {t("tidyRules.editor.dateFormatYm")}
+                            </Text>
+                          </BaseButton>
+                          <BaseButton
+                            testID="tidy-date-fmt-ymd"
+                            selected={step().moveDateFormat === "ymd"}
+                            accessibilityLabel={t("tidyRules.editor.dateFormatYmd")}
+                            onPress={() => patchEditingStep({ moveDateFormat: "ymd" })}
+                            class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                              step().moveDateFormat === "ymd"
+                                ? "border-primary bg-accent"
+                                : "border-border bg-card hover:bg-muted"
+                            } ${MOTION_CLASSES.hoverWash}`}
+                          >
+                            <Text
+                              class={`text-[11px] ${
+                                step().moveDateFormat === "ymd"
+                                  ? "font-medium text-foreground"
+                                  : "text-muted-foreground"
+                              }`}
+                            >
+                              {t("tidyRules.editor.dateFormatYmd")}
+                            </Text>
+                          </BaseButton>
+                        </View>
+                      </View>
+                    </If>
+
+                    <If when={step().moveSubMode === "custom"}>
+                      <Input
+                        testID="tidy-action-custom-subfolder-input"
+                        value={step().moveCustomSubfolder}
+                        onChange={(val) => patchEditingStep({ moveCustomSubfolder: val })}
+                        placeholder={t("tidyRules.editor.customSubfolderPlaceholder")}
+                        accessibilityLabel={t("tidyRules.editor.subModeCustom")}
+                        class="h-8 text-xs"
+                      />
+                    </If>
+
+                    <Text class="text-[11px] text-muted-foreground">
+                      {moveHintKeyForStep(step())}
+                    </Text>
+                  </View>
+
+                  <View class="flex-row items-center gap-2">
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("tidyRules.editor.conflictLabel")}:
+                    </Text>
+                    <Each of={CONFLICT_POLICIES} key={(cp) => cp}>
+                      {(cp) => (
+                        <BaseButton
+                          selected={step().conflictPolicy === cp()}
+                          accessibilityLabel={t(`tidyRules.conflict.${cp()}`)}
+                          onPress={() => patchEditingStep({ conflictPolicy: cp() })}
+                          class={`h-6 rounded-(--radius) border px-2 items-center justify-center ${
+                            step().conflictPolicy === cp()
+                              ? "border-primary bg-accent"
+                              : "border-border bg-card hover:bg-muted"
+                          } ${MOTION_CLASSES.hoverWash}`}
+                        >
+                          <Text class="text-[11px] text-foreground">
+                            {t(`tidyRules.conflict.${cp()}`)}
+                          </Text>
+                        </BaseButton>
+                      )}
+                    </Each>
+                  </View>
+                </View>
+              </If>
+
+              <If when={step().kind === "tag"}>
+                <View class="flex-row items-center gap-2 py-1">
+                  <Text class="text-xs text-muted-foreground">
+                    {t("tidyRules.editor.pickTagColor")}:
+                  </Text>
+                  <Each of={TAG_COLORS} key={(tc) => tc.id}>
+                    {(tc) => (
+                      <BaseButton
+                        selected={step().tagColor === tc().id}
+                        accessibilityLabel={t(`tags.${tc().id}`)}
+                        onPress={() => patchEditingStep({ tagColor: tc().id })}
+                        class={`size-7 items-center justify-center rounded-full border ${
+                          step().tagColor === tc().id
+                            ? "border-primary bg-accent"
+                            : "border-transparent hover:bg-muted"
+                        }`}
+                      >
+                        <View
+                          style={{ backgroundColor: tc().hex }}
+                          class="size-3.5 rounded-full"
+                        />
+                      </BaseButton>
+                    )}
+                  </Each>
+                </View>
+              </If>
+
+              <If when={step().kind === "rename"}>
+                <View class="gap-2">
+                  <View class="gap-0.5">
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("tidyRules.editor.renameTemplateLabel")}
+                    </Text>
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("tidyRules.editor.renameTemplateHint")}
+                    </Text>
+                  </View>
+                  <Input
+                    value={step().renameTemplate}
+                    onChange={(val) => patchEditingStep({ renameTemplate: val })}
+                    placeholder="{year}-{month}_{name}"
+                    accessibilityLabel={t("tidyRules.editor.renameTemplateLabel")}
+                    class="h-8 text-xs"
+                  />
+                  <View class="flex-row flex-wrap items-center gap-1.5">
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("tidyRules.editor.templatesLabel")}:
+                    </Text>
+                    <Each of={RENAME_TEMPLATE_PRESETS} key={(p) => p.tpl}>
+                      {(preset) => {
+                        const active = () => step().renameTemplate.trim() === preset().tpl;
+                        return (
+                          <BaseButton
+                            selected={active()}
+                            accessibilityLabel={t(preset().labelKey)}
+                            tooltip={<TooltipBubble label={preset().tpl} />}
+                            onPress={() => patchEditingStep({ renameTemplate: preset().tpl })}
+                            class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
+                              active()
+                                ? "border-primary bg-accent"
+                                : "border-border bg-card hover:bg-muted"
+                            } ${MOTION_CLASSES.hoverWash}`}
+                          >
+                            <Text
+                              class={`text-[11px] ${
+                                active() ? "font-medium text-foreground" : "text-muted-foreground"
+                              }`}
+                            >
+                              {t(preset().labelKey)}
+                            </Text>
+                          </BaseButton>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                </View>
+              </If>
+
+              <If when={step().kind === "extract"}>
+                <View class="gap-2">
+                  <View class="gap-0.5">
+                    <Text class="text-xs font-medium text-foreground">
+                      {t("tidyRules.editor.extractDestLabel")}
+                    </Text>
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("tidyRules.editor.extractDestHint")}
+                    </Text>
+                  </View>
+                  <Input
+                    value={step().extractDestTemplate}
+                    onChange={(val) => patchEditingStep({ extractDestTemplate: val })}
+                    placeholder="{name}"
+                    accessibilityLabel={t("tidyRules.editor.extractDestLabel")}
+                    class="h-8 text-xs"
+                  />
+                  <View class="flex-row flex-wrap items-center gap-1.5">
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("tidyRules.editor.templatesLabel")}:
+                    </Text>
+                    <Each of={EXTRACT_TEMPLATE_PRESETS} key={(p) => p.tpl}>
+                      {(preset) => {
+                        const active = () => step().extractDestTemplate.trim() === preset().tpl;
+                        return (
+                          <BaseButton
+                            selected={active()}
+                            accessibilityLabel={t(preset().labelKey)}
+                            tooltip={<TooltipBubble label={preset().tpl} />}
+                            onPress={() => patchEditingStep({ extractDestTemplate: preset().tpl })}
+                            class={`h-6 rounded-full border px-2.5 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring ${
+                              active()
+                                ? "border-primary bg-accent"
+                                : "border-border bg-card hover:bg-muted"
+                            } ${MOTION_CLASSES.hoverWash}`}
+                          >
+                            <Text
+                              class={`text-[11px] ${
+                                active() ? "font-medium text-foreground" : "text-muted-foreground"
+                              }`}
+                            >
+                              {t(preset().labelKey)}
+                            </Text>
+                          </BaseButton>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                  <View class="flex-row items-center gap-2">
+                    <Switch
+                      checked={step().trashArchiveAfter}
+                      onChange={({ checked }) =>
+                        patchEditingStep({ trashArchiveAfter: checked })
+                      }
+                      accessibilityLabel={t("tidyRules.editor.trashArchiveAfter")}
+                      trackClass="w-9 rounded-full bg-muted p-0.5 checked:bg-primary"
+                      thumbClass="size-3.5 rounded-full bg-card shadow-xs transition-transform checked:translate-x-4"
+                    />
+                    <Text class="text-xs text-foreground">
+                      {t("tidyRules.editor.trashArchiveAfter")}
+                    </Text>
+                  </View>
+                </View>
+              </If>
+
+              <If when={step().kind === "trash"}>
+                <Text class="text-xs text-muted-foreground">
+                  {t("tidyRules.editor.trashSafetyNote")}
+                </Text>
+              </If>
+
+              {/* Step-level live example preview */}
+              <View class="flex-row items-start gap-1.5 rounded-(--radius) bg-muted/60 px-2.5 py-2">
+                <Icon name="eye" size={12} tone="primary" class="mt-0.5 shrink-0" />
+                <Text class="shrink-0 text-[11px] leading-4 text-muted-foreground">
+                  {t("tidyRules.editor.previewExample")}:
+                </Text>
+                <Text class="min-w-0 flex-1 text-[11px] leading-4 font-medium text-foreground">
+                  {editingStepPreviewText()}
+                </Text>
+              </View>
+
+              <If when={cur().error}>
+                {(msg) => (
+                  <View class="flex-row items-center gap-2 rounded-(--radius) border border-destructive/40 bg-destructive/10 px-3 py-2">
+                    <Icon name="alert-circle" size={14} tone="destructive" class="shrink-0" />
+                    <Text class="flex-1 text-xs text-destructive">{msg()}</Text>
+                  </View>
+                )}
+              </If>
+            </View>
+          );
+        }}
+      </If>
     </Dialog>
 
     <Dialog
