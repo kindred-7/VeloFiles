@@ -1838,9 +1838,9 @@
       "renameTemplateRequired": "Please enter a filename template.",
       "actionsRequired": "Please add at least one action.",
       "trashMustBeLast": "“Move to Recycle Bin” must be the last action step.",
-      "multipleMoveSteps": "Each rule can only include one “Move & Archive” step to avoid moving files back and forth.",
-      "moveSameFolder": "Destination folder is the same as the source folder. Choose another folder or enable subfolder grouping.",
-      "crossRuleCycle": "Circular rule chain detected: %{cycle}. Adjust destination folders so files don’t loop back and forth."
+      "moveBounceBack": "Auto-organize steps move the file back to a folder it already visited. Adjust destinations to avoid bouncing back and forth.",
+      "moveSameFolder": "A move step points to the same folder the file is already in. Choose another folder or enable subfolder grouping.",
+      "crossRuleCycle": "Circular auto-organize rules detected: %{cycle}. Adjust destination folders or turn off auto-organize on one of them."
     },
     "transfer": {
       "title": "Export / Import Rules",

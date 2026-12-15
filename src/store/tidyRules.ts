@@ -764,31 +764,33 @@ function canRuleOutputFeedRule(u: CycleGraphNode, v: CycleGraphNode): boolean {
 }
 
 /**
- * Checks whether enabling/saving `candidate` would create a cross-rule move cycle
- * (`A → B → ... → A`) with existing enabled rules. Returns the ordered rule names
+ * Checks whether enabling/saving an Auto-Watch `candidate` would create a cross-rule move cycle
+ * (`A → B → ... → A`) with existing enabled Auto-Watch rules. Manual rules (`!autoWatch`) are
+ * never blocked because they only run on explicit user action. Returns the ordered rule names
  * forming the cycle, or `null` when acyclic.
  */
 export function detectTidyRuleCycle(
   candidate: Pick<
     TidyRuleDraft,
-    "name" | "enabled" | "targetFolder" | "recursive" | "action" | "actions"
+    "name" | "enabled" | "autoWatch" | "targetFolder" | "recursive" | "action" | "actions"
   >,
   editingRuleId?: string,
 ): string[] | null {
-  if (!candidate.enabled) return null;
+  if (!candidate.enabled || !candidate.autoWatch) return null;
 
   const toNode = (
     id: string,
     displayName: string,
     rule: Pick<TidyRuleDraft, "targetFolder" | "recursive" | "action" | "actions">,
   ): CycleGraphNode => {
-    const moveAct = getTidyRuleActions(rule).find((a) => a.kind === "move");
+    const moveActs = getTidyRuleActions(rule).filter((a) => a.kind === "move");
+    const lastMove = moveActs.length > 0 ? moveActs[moveActs.length - 1] : undefined;
     return {
       id,
       displayName,
       srcKey: normalizePathKey(rule.targetFolder),
       recursive: rule.recursive,
-      moveDest: moveAct ? resolveStaticMoveDest(moveAct.destTemplate, rule.targetFolder) : null,
+      moveDest: lastMove ? resolveStaticMoveDest(lastMove.destTemplate, rule.targetFolder) : null,
     };
   };
 
@@ -798,7 +800,7 @@ export function detectTidyRuleCycle(
 
   const nodes: CycleGraphNode[] = [candNode];
   for (const r of _tidyRules()) {
-    if (!r.enabled || r.id === editingRuleId) continue;
+    if (!r.enabled || !r.autoWatch || r.id === editingRuleId) continue;
     nodes.push(toNode(r.id, tidyRuleDisplayName(r), r));
   }
 
@@ -825,6 +827,45 @@ export function detectTidyRuleCycle(
   return dfs(candNode);
 }
 
+function validateAutoWatchLoopSafety(
+  candidate: Pick<
+    TidyRuleDraft,
+    "name" | "enabled" | "autoWatch" | "targetFolder" | "recursive" | "action" | "actions"
+  >,
+  editingRuleId?: string,
+): string | null {
+  if (!candidate.enabled || !candidate.autoWatch) return null;
+  const actions = getTidyRuleActions(candidate);
+  const srcKey = normalizePathKey(candidate.targetFolder);
+  const visitedKeys = new Set<string>(srcKey ? [srcKey] : []);
+  let curKey = srcKey;
+  for (const act of actions) {
+    if (act.kind !== "move") continue;
+    const staticDest = resolveStaticMoveDest(act.destTemplate, candidate.targetFolder);
+    if (!staticDest) {
+      curKey = "";
+      continue;
+    }
+    if (!staticDest.landsInSubdir) {
+      if (curKey && staticDest.baseKey === curKey) {
+        return t("tidyRules.errors.moveSameFolder");
+      }
+      if (visitedKeys.has(staticDest.baseKey)) {
+        return t("tidyRules.errors.moveBounceBack");
+      }
+      visitedKeys.add(staticDest.baseKey);
+      curKey = staticDest.baseKey;
+    } else {
+      curKey = "";
+    }
+  }
+  const cycle = detectTidyRuleCycle(candidate, editingRuleId);
+  if (cycle) {
+    return t("tidyRules.errors.crossRuleCycle", { cycle: cycle.join(" → ") });
+  }
+  return null;
+}
+
 export function validateTidyRuleDraft(
   draft: TidyRuleDraft,
   editingRuleId?: string,
@@ -848,20 +889,10 @@ export function validateTidyRuleDraft(
   }
   const actions = getTidyRuleActions(draft);
   if (actions.length === 0) return t("tidyRules.errors.actionsRequired");
-  let moveCount = 0;
-  const srcKey = normalizePathKey(draft.targetFolder);
   for (let i = 0; i < actions.length; i++) {
     const act = actions[i];
-    if (act.kind === "move") {
-      moveCount += 1;
-      if (moveCount > 1) return t("tidyRules.errors.multipleMoveSteps");
-      if (!act.destTemplate.trim()) {
-        return t("tidyRules.errors.destRequired");
-      }
-      const staticDest = resolveStaticMoveDest(act.destTemplate, draft.targetFolder);
-      if (staticDest && !staticDest.landsInSubdir && staticDest.baseKey === srcKey) {
-        return t("tidyRules.errors.moveSameFolder");
-      }
+    if (act.kind === "move" && !act.destTemplate.trim()) {
+      return t("tidyRules.errors.destRequired");
     }
     if (act.kind === "rename" && !act.nameTemplate.trim()) {
       return t("tidyRules.errors.renameTemplateRequired");
@@ -870,11 +901,7 @@ export function validateTidyRuleDraft(
       return t("tidyRules.errors.trashMustBeLast");
     }
   }
-  const cycle = detectTidyRuleCycle(draft, editingRuleId);
-  if (cycle) {
-    return t("tidyRules.errors.crossRuleCycle", { cycle: cycle.join(" → ") });
-  }
-  return null;
+  return validateAutoWatchLoopSafety(draft, editingRuleId);
 }
 
 function generateTidyRuleId(name: string): string {
@@ -957,12 +984,9 @@ export function toggleTidyRuleEnabled(id: string, enabled: boolean): boolean {
   if (enabled) {
     const existing = getTidyRule(id);
     if (existing) {
-      const cycle = detectTidyRuleCycle({ ...existing, enabled: true }, id);
-      if (cycle) {
-        showNotice(
-          t("tidyRules.errors.crossRuleCycle", { cycle: cycle.join(" → ") }),
-          true,
-        );
+      const err = validateAutoWatchLoopSafety({ ...existing, enabled: true }, id);
+      if (err) {
+        showNotice(err, true);
         return false;
       }
     }
@@ -976,13 +1000,24 @@ export function toggleTidyRuleEnabled(id: string, enabled: boolean): boolean {
   return true;
 }
 
-export function toggleTidyRuleAutoWatch(id: string, autoWatch: boolean): void {
+export function toggleTidyRuleAutoWatch(id: string, autoWatch: boolean): boolean {
+  if (autoWatch) {
+    const existing = getTidyRule(id);
+    if (existing) {
+      const err = validateAutoWatchLoopSafety({ ...existing, autoWatch: true }, id);
+      if (err) {
+        showNotice(err, true);
+        return false;
+      }
+    }
+  }
   const next = _tidyRules().map((r) => (r.id === id ? { ...r, autoWatch } : r));
   batch(() => {
     _tidyRules.set(next);
     _tidyRulesVersion.update((v) => v + 1);
   });
   persistTidyRules(next);
+  return true;
 }
 
 export function deleteTidyRule(id: string): boolean {
@@ -1335,6 +1370,7 @@ export async function executeTidyPlan(
               step.conflictPolicy,
             );
             if (pair) {
+              touchedDestDirs.add(destDir);
               curPath = pair.to;
               curEntry = {
                 ...curEntry,

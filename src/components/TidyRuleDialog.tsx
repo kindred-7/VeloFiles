@@ -657,15 +657,6 @@ export function TidyRuleDialog() {
       stepEditor.set({ ...cur, error: err });
       return;
     }
-    if (cur.draft.kind === "move") {
-      const otherHasMove = actionSteps().some(
-        (s, idx) => s.kind === "move" && (cur.mode === "add" || idx !== cur.stepIndex),
-      );
-      if (otherHasMove) {
-        stepEditor.set({ ...cur, error: t("tidyRules.errors.multipleMoveSteps") });
-        return;
-      }
-    }
     if (cur.mode === "add") {
       actionSteps.update((list) => [...list, { ...cur.draft }]);
     } else {

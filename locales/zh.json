@@ -1838,9 +1838,9 @@
       "renameTemplateRequired": "请填写重命名模板。",
       "actionsRequired": "请至少添加一个执行动作。",
       "trashMustBeLast": "“移入回收站”必须作为最后一步动作。",
-      "multipleMoveSteps": "单条规则最多只能包含一个“移动归档”步骤，避免文件来回移动。",
-      "moveSameFolder": "目标目录与当前整理目录相同，请选择其他目录或开启自动分子目录。",
-      "crossRuleCycle": "检测到循环整理规则：%{cycle}。请调整目标目录，避免文件来回移动。"
+      "moveBounceBack": "开启自动整理时，多个移动步骤会把文件移回经过的目录，请调整目标目录避免来回移动。",
+      "moveSameFolder": "开启自动整理时，移动步骤的目标目录与文件当前所在目录相同，请选择其他目录或开启自动分子目录。",
+      "crossRuleCycle": "检测到自动整理规则循环：%{cycle}。请调整目标目录，或关闭其中一条规则的自动整理。"
     },
     "transfer": {
       "title": "导出 / 导入规则",

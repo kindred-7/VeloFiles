@@ -27,6 +27,7 @@ import {
   smartCollections,
   tidyAuditLog,
   tidyRules,
+  toggleTidyRuleAutoWatch,
   toggleTidyRuleEnabled,
   undoLastAction,
   validateTidyRuleDraft,
@@ -404,7 +405,7 @@ test("multi-step action pipeline runs rename -> move -> tag sequentially and und
   }
 });
 
-test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loops, and double-prefix renames", () => {
+test("cycle protection applies only to Auto-Watch rules and never blocks manual rules", () => {
   const dirA = "C:\\TidyCycleTest\\FolderA";
   const dirB = "C:\\TidyCycleTest\\FolderB";
   const dirC = "C:\\TidyCycleTest\\FolderC";
@@ -428,42 +429,81 @@ test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loo
 
   setTidyRulesForTest([]);
   try {
-    // 2. Reject >1 Move step in a single rule
+    // 2. Manual rules (autoWatch: false) are NEVER blocked, while valid non-bouncing
+    //    multi-step moves (A -> B -> C) are allowed even with autoWatch: true
+    const validMultiMoveAutoDraft = {
+      name: "Auto A -> B -> C",
+      enabled: true,
+      autoWatch: true,
+      targetFolder: dirA,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all" as const,
+      conditions: [],
+      action: { kind: "move" as const, destTemplate: dirB, conflictPolicy: "keepBoth" as const },
+      actions: [
+        { kind: "move" as const, destTemplate: dirB, conflictPolicy: "keepBoth" as const },
+        { kind: "extract" as const, destTemplate: "{name}", trashArchiveAfter: false },
+        { kind: "move" as const, destTemplate: dirC, conflictPolicy: "keepBoth" as const },
+      ],
+    };
+    expect(validateTidyRuleDraft(validMultiMoveAutoDraft)).toBe(null);
+
+    // Bouncing move (A -> B -> A) is allowed manually, but blocked when autoWatch is ON
+    const bounceMoveDraft = {
+      name: "Bounce A -> B -> A",
+      enabled: true,
+      autoWatch: false,
+      targetFolder: dirA,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all" as const,
+      conditions: [],
+      action: { kind: "move" as const, destTemplate: dirB, conflictPolicy: "keepBoth" as const },
+      actions: [
+        { kind: "move" as const, destTemplate: dirB, conflictPolicy: "keepBoth" as const },
+        { kind: "move" as const, destTemplate: dirA, conflictPolicy: "keepBoth" as const },
+      ],
+    };
+    expect(validateTidyRuleDraft(bounceMoveDraft)).toBe(null);
+    expect(validateTidyRuleDraft({ ...bounceMoveDraft, autoWatch: true })).not.toBe(null);
+    const savedManualBounce = createTidyRule(bounceMoveDraft);
+    expect(toggleTidyRuleAutoWatch(savedManualBounce.id, true)).toBe(false);
+
+    // Consecutive duplicate move (A -> B -> B) is blocked for autoWatch as a no-op move
     expect(
       validateTidyRuleDraft({
-        name: "Ping Pong Single",
-        enabled: true,
-        targetFolder: dirA,
-        recursive: false,
-        maxDepth: 1,
-        matchMode: "all",
-        conditions: [],
-        action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
+        ...bounceMoveDraft,
+        name: "No-op A -> B -> B",
+        autoWatch: true,
         actions: [
           { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
-          { kind: "move", destTemplate: dirA, conflictPolicy: "keepBoth" },
+          { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
         ],
       }),
     ).not.toBe(null);
 
-    // 3. Reject moving directly to the exact same source folder without subfolder
-    expect(
-      validateTidyRuleDraft({
-        name: "Move To Self",
-        enabled: true,
-        targetFolder: dirA,
-        recursive: false,
-        maxDepth: 1,
-        matchMode: "all",
-        conditions: [],
-        action: { kind: "move", destTemplate: dirA, conflictPolicy: "keepBoth" },
-      }),
-    ).not.toBe(null);
-
-    // 4. Cross-rule 2-cycle: A -> B exists, adding B -> A must be rejected
-    const ruleAB = createTidyRule({
-      name: "A to B",
+    const manualSameDirDraft = {
+      name: "Manual Same Dir",
       enabled: true,
+      autoWatch: false,
+      targetFolder: dirA,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all" as const,
+      conditions: [],
+      action: { kind: "move" as const, destTemplate: dirA, conflictPolicy: "keepBoth" as const },
+    };
+    expect(validateTidyRuleDraft(manualSameDirDraft)).toBe(null);
+    expect(validateTidyRuleDraft({ ...manualSameDirDraft, autoWatch: true })).not.toBe(null);
+
+    setTidyRulesForTest([]);
+
+    // 3. Auto A -> B + Manual B -> A is allowed (manual rule cannot trigger an automatic loop)
+    const autoAB = createTidyRule({
+      name: "Auto A to B",
+      enabled: true,
+      autoWatch: true,
       targetFolder: dirA,
       recursive: false,
       maxDepth: 1,
@@ -471,9 +511,10 @@ test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loo
       conditions: [],
       action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
     });
-    const draftBA = {
-      name: "B to A",
+    const manualBA = {
+      name: "Manual B to A",
       enabled: true,
+      autoWatch: false,
       targetFolder: dirB,
       recursive: false,
       maxDepth: 1,
@@ -481,13 +522,24 @@ test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loo
       conditions: [],
       action: { kind: "move" as const, destTemplate: dirA, conflictPolicy: "keepBoth" as const },
     };
-    expect(detectTidyRuleCycle(draftBA)).not.toBe(null);
-    expect(validateTidyRuleDraft(draftBA)).not.toBe(null);
+    expect(detectTidyRuleCycle(manualBA)).toBe(null);
+    expect(validateTidyRuleDraft(manualBA)).toBe(null);
 
-    // 5. Cross-rule 3-cycle: A -> B, B -> C, adding C -> A must be rejected
+    // 4. Auto A -> B + Auto B -> A MUST be blocked
+    const autoBADraft = { ...manualBA, name: "Auto B to A", autoWatch: true };
+    expect(detectTidyRuleCycle(autoBADraft)).not.toBe(null);
+    expect(validateTidyRuleDraft(autoBADraft)).not.toBe(null);
+
+    // Saving B -> A as manual succeeds, then flipping its autoWatch ON via toggleTidyRuleAutoWatch is blocked
+    const savedManualBA = createTidyRule(manualBA);
+    expect(toggleTidyRuleAutoWatch(savedManualBA.id, true)).toBe(false);
+    expect(tidyRules().find((r) => r.id === savedManualBA.id)?.autoWatch).toBe(false);
+
+    // 5. Cross-rule 3-cycle among Auto-Watch rules: A -> B, B -> C, C -> A
     createTidyRule({
-      name: "B to C",
+      name: "Auto B to C",
       enabled: true,
+      autoWatch: true,
       targetFolder: dirB,
       recursive: false,
       maxDepth: 1,
@@ -495,9 +547,10 @@ test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loo
       conditions: [],
       action: { kind: "move", destTemplate: dirC, conflictPolicy: "keepBoth" },
     });
-    const draftCA = {
-      name: "C to A",
+    const autoCADraft = {
+      name: "Auto C to A",
       enabled: true,
+      autoWatch: true,
       targetFolder: dirC,
       recursive: false,
       maxDepth: 1,
@@ -505,17 +558,18 @@ test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loo
       conditions: [],
       action: { kind: "move" as const, destTemplate: dirA, conflictPolicy: "keepBoth" as const },
     };
-    const threeCycle = detectTidyRuleCycle(draftCA);
+    const threeCycle = detectTidyRuleCycle(autoCADraft);
     expect(threeCycle).not.toBe(null);
     expect(threeCycle?.length).toBe(4);
-    expect(validateTidyRuleDraft(draftCA)).not.toBe(null);
+    expect(validateTidyRuleDraft(autoCADraft)).not.toBe(null);
 
-    // Editing ruleAB itself without creating a loop remains valid
+    // Editing autoAB itself without closing a loop remains valid
     expect(
       validateTidyRuleDraft(
         {
-          name: "A to B renamed",
+          name: "Auto A to B renamed",
           enabled: true,
+          autoWatch: true,
           targetFolder: dirA,
           recursive: false,
           maxDepth: 1,
@@ -523,19 +577,19 @@ test("cycle protection blocks duplicate moves, same-folder moves, cross-rule loo
           conditions: [],
           action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
         },
-        ruleAB.id,
+        autoAB.id,
       ),
     ).toBe(null);
 
-    // 6. Disabled C -> A can exist, but toggleTidyRuleEnabled(id, true) must block re-enabling it
-    const disabledCA = createTidyRule({ ...draftCA, enabled: false });
-    expect(toggleTidyRuleEnabled(disabledCA.id, true)).toBe(false);
-    expect(tidyRules().find((r) => r.id === disabledCA.id)?.enabled).toBe(false);
+    // 6. Disabled Auto C -> A cannot be re-enabled while A -> B is auto-watching,
+    //    but succeeds once A -> B turns off autoWatch (switches to manual)
+    const disabledAutoCA = createTidyRule({ ...autoCADraft, enabled: false });
+    expect(toggleTidyRuleEnabled(disabledAutoCA.id, true)).toBe(false);
+    expect(tidyRules().find((r) => r.id === disabledAutoCA.id)?.enabled).toBe(false);
 
-    // Once A -> B is disabled, enabling C -> A succeeds cleanly
-    expect(toggleTidyRuleEnabled(ruleAB.id, false)).toBe(true);
-    expect(toggleTidyRuleEnabled(disabledCA.id, true)).toBe(true);
-    expect(tidyRules().find((r) => r.id === disabledCA.id)?.enabled).toBe(true);
+    expect(toggleTidyRuleAutoWatch(autoAB.id, false)).toBe(true);
+    expect(toggleTidyRuleEnabled(disabledAutoCA.id, true)).toBe(true);
+    expect(tidyRules().find((r) => r.id === disabledAutoCA.id)?.enabled).toBe(true);
   } finally {
     setTidyRulesForTest([]);
   }
