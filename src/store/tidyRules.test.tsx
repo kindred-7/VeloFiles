@@ -2,6 +2,7 @@
 import { expect, test } from "nsh/test";
 import { FileSystem, type FileEntry } from "explorer-fs";
 import {
+  autoWatchTargets,
   clearTagsOnPaths,
   clearTidyAuditLog,
   createSmartCollection,
@@ -590,6 +591,67 @@ test("cycle protection applies only to Auto-Watch rules and never blocks manual 
     expect(toggleTidyRuleAutoWatch(autoAB.id, false)).toBe(true);
     expect(toggleTidyRuleEnabled(disabledAutoCA.id, true)).toBe(true);
     expect(tidyRules().find((r) => r.id === disabledAutoCA.id)?.enabled).toBe(true);
+  } finally {
+    setTidyRulesForTest([]);
+  }
+});
+
+test("autoWatchTargets propagates recursive flag only for enabled Auto-Watch rules", () => {
+  const dirA = "C:\\TidyWatchRecursive\\FolderA";
+  const dirB = "C:\\TidyWatchRecursive\\FolderB";
+  setTidyRulesForTest([]);
+  try {
+    createTidyRule({
+      name: "Top-level Auto",
+      enabled: true,
+      autoWatch: true,
+      targetFolder: dirA,
+      recursive: false,
+      maxDepth: 1,
+      matchMode: "all",
+      conditions: [],
+      action: { kind: "tag", color: "blue" },
+    });
+    // Manual recursive rule on same folder must NOT promote OS watcher to recursive
+    createTidyRule({
+      name: "Manual Recursive",
+      enabled: true,
+      autoWatch: false,
+      targetFolder: dirA,
+      recursive: true,
+      maxDepth: 2,
+      matchMode: "all",
+      conditions: [],
+      action: { kind: "tag", color: "green" },
+    });
+    expect(autoWatchTargets()).toEqual([{ path: dirA, recursive: false }]);
+
+    // Adding an enabled Auto-Watch recursive rule on dirA upgrades it to recursive: true
+    createTidyRule({
+      name: "Auto Recursive",
+      enabled: true,
+      autoWatch: true,
+      targetFolder: dirA,
+      recursive: true,
+      maxDepth: 3,
+      matchMode: "all",
+      conditions: [],
+      action: { kind: "tag", color: "orange" },
+    });
+    // Disabled Auto-Watch recursive rule on dirB is ignored
+    createTidyRule({
+      name: "Disabled Auto Recursive",
+      enabled: false,
+      autoWatch: true,
+      targetFolder: dirB,
+      recursive: true,
+      maxDepth: 2,
+      matchMode: "all",
+      conditions: [],
+      action: { kind: "tag", color: "red" },
+    });
+
+    expect(autoWatchTargets()).toEqual([{ path: dirA, recursive: true }]);
   } finally {
     setTidyRulesForTest([]);
   }

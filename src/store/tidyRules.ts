@@ -664,17 +664,29 @@ export function autoWatchTidyRulesForFolder(folderPath: string): TidyRule[] {
   );
 }
 
-export function autoWatchTargetFolders(): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
+export interface AutoWatchTarget {
+  path: string;
+  recursive: boolean;
+}
+
+export function autoWatchTargets(): AutoWatchTarget[] {
+  const byKey = new Map<string, AutoWatchTarget>();
   for (const rule of _tidyRules()) {
     if (!rule.enabled || !rule.autoWatch || !rule.targetFolder.trim()) continue;
     const k = normalizePathKey(rule.targetFolder);
-    if (!k || seen.has(k)) continue;
-    seen.add(k);
-    out.push(rule.targetFolder);
+    if (!k) continue;
+    const prev = byKey.get(k);
+    if (!prev) {
+      byKey.set(k, { path: rule.targetFolder, recursive: Boolean(rule.recursive) });
+    } else if (rule.recursive && !prev.recursive) {
+      prev.recursive = true;
+    }
   }
-  return out;
+  return Array.from(byKey.values());
+}
+
+export function autoWatchTargetFolders(): string[] {
+  return autoWatchTargets().map((target) => target.path);
 }
 
 export function getTidyRuleActions(rule: Pick<TidyRule, "action" | "actions">): TidyAction[] {

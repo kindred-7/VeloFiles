@@ -7,7 +7,7 @@ import {
   smartCollectionsVersion,
 } from "./smartCollections";
 import { getAllTabsStores, isNonDirectoryPath } from "./tabs";
-import { autoWatchTargetFolders, tidyRulesVersion } from "./tidyRules";
+import { autoWatchTargets, tidyRulesVersion } from "./tidyRules";
 import { notifyTidyWatchedDirChanges, stopTidyAutoWatch } from "./tidyWatch";
 
 const SMART_LIVE_REFRESH_DEBOUNCE_MS = 450;
@@ -73,12 +73,12 @@ export function syncDirWatchers(paused = false) {
   const autoWatchActive = tidyEnabled() && tidyAutoWatchEnabled();
   void tidyRulesVersion();
   void smartCollectionsVersion();
-  const tidyFolders = autoWatchActive ? autoWatchTargetFolders() : [];
+  const tidyTargets = autoWatchActive ? autoWatchTargets() : [];
   if (!autoWatchActive) {
     stopTidyAutoWatch();
   }
 
-  if (paused && tidyFolders.length === 0) {
+  if (paused && tidyTargets.length === 0) {
     if (lastWatchedKeySignature !== "" || dirWatchTimer !== null) {
       stopDirWatchers();
     }
@@ -132,8 +132,9 @@ export function syncDirWatchers(paused = false) {
     clearSmartRefreshTimers();
   }
 
-  for (const folder of tidyFolders) {
-    addImmediate(folder);
+  for (const target of tidyTargets) {
+    if (target.recursive) addRecursive(target.path);
+    else addImmediate(target.path);
   }
 
   const filteredImmediate = immediatePaths.filter((p) => !seenRecursive.has(normalizeWatchKey(p)));
