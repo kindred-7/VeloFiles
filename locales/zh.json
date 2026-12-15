@@ -1867,6 +1867,8 @@
       "detectedSummary": "识别到 %{collections} 个智能合集、%{rules} 条整理规则",
       "importAction": "导入规则",
       "importSuccess": "已导入 %{collections} 个智能合集与 %{rules} 条整理规则。",
+      "importSuccessAutoPaused": "已导入 %{collections} 个智能合集与 %{rules} 条规则；为防循环已自动关闭 %{paused} 条规则的自动整理：%{names}。",
+      "importAutoWatchWarning": "导入时将自动关闭 %{count} 条规则的“自动整理”以防循环或无效移动：%{names}。",
       "invalidJson": "规则格式无法识别，请检查粘贴内容。",
       "emptyBundle": "未在内容中识别到有效的智能合集或整理规则。"
     }

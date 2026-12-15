@@ -1867,6 +1867,8 @@
       "detectedSummary": "Found %{collections} collection(s), %{rules} tidy rule(s)",
       "importAction": "Import rules",
       "importSuccess": "Imported %{collections} collection(s) and %{rules} tidy rule(s).",
+      "importSuccessAutoPaused": "Imported %{collections} collection(s) and %{rules} rule(s). Auto-organize was turned off on %{paused} rule(s) to prevent loops: %{names}.",
+      "importAutoWatchWarning": "Auto-organize will be turned off on %{count} rule(s) on import to prevent circular or redundant moves: %{names}.",
       "invalidJson": "Unrecognized rule format. Please check the pasted content.",
       "emptyBundle": "No valid smart collections or tidy rules were found."
     }

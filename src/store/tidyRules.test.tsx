@@ -16,6 +16,7 @@ import {
   importSmartRulesJson,
   isTempDownloadEntry,
   planFolderTidy,
+  previewImportAutoWatchConflicts,
   previewSmartRulesJson,
   redoLastAction,
   reorderTidyRule,
@@ -713,5 +714,117 @@ test("reorderTidyRule updates rule priority order and changes first-match winner
   } finally {
     setTidyRulesForTest([]);
     FileSystem.deleteEntries([fixture]);
+  }
+});
+
+test("importSmartRulesJson auto-pauses Auto-Watch on imported rules that would close a loop", () => {
+  const dirA = "C:\\TidyImportCycle\\FolderA";
+  const dirB = "C:\\TidyImportCycle\\FolderB";
+  setSmartCollectionsForTest([]);
+  setTidyRulesForTest([]);
+  try {
+    // Bundle containing an Auto-Watch cycle: A -> B and B -> A
+    const cycleBundle = JSON.stringify({
+      version: 1,
+      collections: [],
+      tidyRules: [
+        {
+          id: "imp-a-to-b",
+          name: "Imp A to B",
+          enabled: true,
+          autoWatch: true,
+          targetFolder: dirA,
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [],
+          action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
+        },
+        {
+          id: "imp-b-to-a",
+          name: "Imp B to A",
+          enabled: true,
+          autoWatch: true,
+          targetFolder: dirB,
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [],
+          action: { kind: "move", destTemplate: dirA, conflictPolicy: "keepBoth" },
+        },
+      ],
+    });
+
+    const prev = previewSmartRulesJson(cycleBundle);
+    expect(prev.valid).toBe(true);
+    expect(previewImportAutoWatchConflicts(prev.tidyRules, "replace", "tidy")).toEqual([
+      "Imp B to A",
+    ]);
+
+    const repRes = importSmartRulesJson(cycleBundle, "replace", "tidy");
+    expect(repRes.rulesImported).toBe(2);
+    expect(repRes.autoWatchDisabledCount).toBe(1);
+    expect(repRes.autoWatchDisabledNames).toEqual(["Imp B to A"]);
+    expect(tidyRules().find((r) => r.name === "Imp A to B")?.autoWatch).toBe(true);
+    expect(tidyRules().find((r) => r.name === "Imp B to A")?.autoWatch).toBe(false);
+
+    // Merging another Auto B -> A while Auto A -> B already exists must also downgrade autoWatch
+    const singleBA = JSON.stringify({
+      version: 1,
+      collections: [],
+      tidyRules: [
+        {
+          id: "imp-b-to-a-2",
+          name: "Imp B to A Merge",
+          enabled: true,
+          autoWatch: true,
+          targetFolder: dirB,
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [],
+          action: { kind: "move", destTemplate: dirA, conflictPolicy: "keepBoth" },
+        },
+      ],
+    });
+    const mergeRes = importSmartRulesJson(singleBA, "merge", "tidy");
+    expect(mergeRes.autoWatchDisabledCount).toBe(1);
+    expect(tidyRules().find((r) => r.name === "Imp B to A Merge")?.autoWatch).toBe(false);
+
+    // Importing manual rules (autoWatch: false) forming A -> B & B -> A is never downgraded
+    const manualBundle = JSON.stringify({
+      version: 1,
+      collections: [],
+      tidyRules: [
+        {
+          id: "man-a",
+          name: "Manual A",
+          enabled: true,
+          autoWatch: false,
+          targetFolder: dirA,
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [],
+          action: { kind: "move", destTemplate: dirB, conflictPolicy: "keepBoth" },
+        },
+        {
+          id: "man-b",
+          name: "Manual B",
+          enabled: true,
+          autoWatch: false,
+          targetFolder: dirB,
+          recursive: false,
+          maxDepth: 1,
+          matchMode: "all",
+          conditions: [],
+          action: { kind: "move", destTemplate: dirA, conflictPolicy: "keepBoth" },
+        },
+      ],
+    });
+    const manRes = importSmartRulesJson(manualBundle, "replace", "tidy");
+    expect(manRes.autoWatchDisabledCount).toBe(0);
+  } finally {
+    setTidyRulesForTest([]);
   }
 });

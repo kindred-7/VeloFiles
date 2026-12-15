@@ -775,17 +775,12 @@ function canRuleOutputFeedRule(u: CycleGraphNode, v: CycleGraphNode): boolean {
   return isDescendantKey(v.srcKey, baseKey);
 }
 
-/**
- * Checks whether enabling/saving an Auto-Watch `candidate` would create a cross-rule move cycle
- * (`A → B → ... → A`) with existing enabled Auto-Watch rules. Manual rules (`!autoWatch`) are
- * never blocked because they only run on explicit user action. Returns the ordered rule names
- * forming the cycle, or `null` when acyclic.
- */
-export function detectTidyRuleCycle(
+function detectTidyRuleCycleAgainst(
   candidate: Pick<
     TidyRuleDraft,
     "name" | "enabled" | "autoWatch" | "targetFolder" | "recursive" | "action" | "actions"
   >,
+  existingRules: readonly TidyRule[],
   editingRuleId?: string,
 ): string[] | null {
   if (!candidate.enabled || !candidate.autoWatch) return null;
@@ -811,7 +806,7 @@ export function detectTidyRuleCycle(
   if (!candNode.moveDest && !candNode.srcKey) return null;
 
   const nodes: CycleGraphNode[] = [candNode];
-  for (const r of _tidyRules()) {
+  for (const r of existingRules) {
     if (!r.enabled || !r.autoWatch || r.id === editingRuleId) continue;
     nodes.push(toNode(r.id, tidyRuleDisplayName(r), r));
   }
@@ -839,11 +834,28 @@ export function detectTidyRuleCycle(
   return dfs(candNode);
 }
 
-function validateAutoWatchLoopSafety(
+/**
+ * Checks whether enabling/saving an Auto-Watch `candidate` would create a cross-rule move cycle
+ * (`A → B → ... → A`) with existing enabled Auto-Watch rules. Manual rules (`!autoWatch`) are
+ * never blocked because they only run on explicit user action. Returns the ordered rule names
+ * forming the cycle, or `null` when acyclic.
+ */
+export function detectTidyRuleCycle(
   candidate: Pick<
     TidyRuleDraft,
     "name" | "enabled" | "autoWatch" | "targetFolder" | "recursive" | "action" | "actions"
   >,
+  editingRuleId?: string,
+): string[] | null {
+  return detectTidyRuleCycleAgainst(candidate, _tidyRules(), editingRuleId);
+}
+
+function validateAutoWatchLoopSafetyAgainst(
+  candidate: Pick<
+    TidyRuleDraft,
+    "name" | "enabled" | "autoWatch" | "targetFolder" | "recursive" | "action" | "actions"
+  >,
+  existingRules: readonly TidyRule[],
   editingRuleId?: string,
 ): string | null {
   if (!candidate.enabled || !candidate.autoWatch) return null;
@@ -871,11 +883,21 @@ function validateAutoWatchLoopSafety(
       curKey = "";
     }
   }
-  const cycle = detectTidyRuleCycle(candidate, editingRuleId);
+  const cycle = detectTidyRuleCycleAgainst(candidate, existingRules, editingRuleId);
   if (cycle) {
     return t("tidyRules.errors.crossRuleCycle", { cycle: cycle.join(" → ") });
   }
   return null;
+}
+
+function validateAutoWatchLoopSafety(
+  candidate: Pick<
+    TidyRuleDraft,
+    "name" | "enabled" | "autoWatch" | "targetFolder" | "recursive" | "action" | "actions"
+  >,
+  editingRuleId?: string,
+): string | null {
+  return validateAutoWatchLoopSafetyAgainst(candidate, _tidyRules(), editingRuleId);
 }
 
 export function validateTidyRuleDraft(
@@ -1777,11 +1799,58 @@ export function previewSmartRulesJson(raw: string): SmartRulesImportPreview {
   }
 }
 
+function sanitizeImportedAutoWatchRules(
+  incoming: readonly TidyRule[],
+  baseExisting: readonly TidyRule[],
+  dedupeIds: boolean,
+): { finalRules: TidyRule[]; autoWatchDisabledNames: string[] } {
+  const existingIds = new Set(baseExisting.map((r) => r.id));
+  const accepted: TidyRule[] = [...baseExisting];
+  const autoWatchDisabledNames: string[] = [];
+
+  for (const rule of incoming) {
+    const id =
+      dedupeIds && existingIds.has(rule.id) ? generateTidyRuleId(rule.name) : rule.id;
+    existingIds.add(id);
+    let candidate: TidyRule = { ...rule, id };
+    if (candidate.enabled && candidate.autoWatch) {
+      const loopErr = validateAutoWatchLoopSafetyAgainst(candidate, accepted);
+      if (loopErr) {
+        candidate = { ...candidate, autoWatch: false };
+        autoWatchDisabledNames.push(tidyRuleDisplayName(candidate));
+      }
+    }
+    accepted.push(candidate);
+  }
+  return { finalRules: accepted, autoWatchDisabledNames };
+}
+
+/**
+ * Dry-runs Auto-Watch loop safety for a list of rules about to be imported, returning
+ * the display names of any rules whose `autoWatch` will be automatically turned off.
+ */
+export function previewImportAutoWatchConflicts(
+  incoming: readonly TidyRule[],
+  mode: "merge" | "replace",
+  scope: SmartRulesTransferScope = "all",
+): string[] {
+  if (incoming.length === 0) return [];
+  const shouldReplaceRules = mode === "replace" && (scope === "tidy" || scope === "all");
+  const baseExisting = shouldReplaceRules ? [] : _tidyRules();
+  return sanitizeImportedAutoWatchRules(incoming, baseExisting, !shouldReplaceRules)
+    .autoWatchDisabledNames;
+}
+
 export function importSmartRulesJson(
   raw: string,
   mode: "merge" | "replace",
   scope: SmartRulesTransferScope = "all",
-): { collectionsImported: number; rulesImported: number } {
+): {
+  collectionsImported: number;
+  rulesImported: number;
+  autoWatchDisabledCount: number;
+  autoWatchDisabledNames: string[];
+} {
   const parsed = JSON.parse(raw.trim());
   if (!parsed || typeof parsed !== "object") {
     throw new Error(t("tidyRules.transfer.invalidJson"));
@@ -1797,29 +1866,40 @@ export function importSmartRulesJson(
       : 0;
 
   let rulesImported = 0;
+  let autoWatchDisabledNames: string[] = [];
   if (shouldReplaceRules) {
+    const { finalRules, autoWatchDisabledNames: disabled } = sanitizeImportedAutoWatchRules(
+      cleanRules,
+      [],
+      false,
+    );
+    autoWatchDisabledNames = disabled;
     batch(() => {
-      _tidyRules.set(cleanRules);
+      _tidyRules.set(finalRules);
       _tidyRulesVersion.update((v) => v + 1);
     });
-    persistTidyRules(cleanRules);
-    rulesImported = cleanRules.length;
+    persistTidyRules(finalRules);
+    rulesImported = finalRules.length;
   } else if (cleanRules.length > 0) {
-    const existingIds = new Set(_tidyRules().map((r) => r.id));
-    const merged = [..._tidyRules()];
-    for (const rule of cleanRules) {
-      const id = existingIds.has(rule.id) ? generateTidyRuleId(rule.name) : rule.id;
-      existingIds.add(id);
-      merged.push({ ...rule, id });
-      rulesImported += 1;
-    }
+    const { finalRules, autoWatchDisabledNames: disabled } = sanitizeImportedAutoWatchRules(
+      cleanRules,
+      _tidyRules(),
+      true,
+    );
+    autoWatchDisabledNames = disabled;
     batch(() => {
-      _tidyRules.set(merged);
+      _tidyRules.set(finalRules);
       _tidyRulesVersion.update((v) => v + 1);
     });
-    persistTidyRules(merged);
+    persistTidyRules(finalRules);
+    rulesImported = cleanRules.length;
   }
-  return { collectionsImported, rulesImported };
+  return {
+    collectionsImported,
+    rulesImported,
+    autoWatchDisabledCount: autoWatchDisabledNames.length,
+    autoWatchDisabledNames,
+  };
 }
 
 export async function openTidyDryRunForFolder(folderPath: string, precomputed?: TidyPlan) {

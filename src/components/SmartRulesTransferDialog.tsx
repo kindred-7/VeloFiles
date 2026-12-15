@@ -9,6 +9,7 @@ import {
   formatSmartCollectionSummary,
   formatTidyActionSummary,
   importSmartRulesJson,
+  previewImportAutoWatchConflicts,
   previewSmartRulesJson,
   showNotice,
   smartCollectionDisplayName,
@@ -151,6 +152,13 @@ export function SmartRulesTransferDialog() {
     }
   };
 
+  const importAutoWatchConflicts = () => {
+    const dlg = smartRulesTransferDialog();
+    const p = preview();
+    if (!dlg || !p.valid || p.tidyRules.length === 0) return [];
+    return previewImportAutoWatchConflicts(p.tidyRules, importMode(), dlg.scope);
+  };
+
   const handleImport = () => {
     const dlg = smartRulesTransferDialog();
     const p = preview();
@@ -161,15 +169,29 @@ export function SmartRulesTransferDialog() {
     try {
       const res = importSmartRulesJson(importText(), importMode(), dlg.scope);
       closeSmartRulesTransferDialog();
-      showNotice(
-        t("tidyRules.transfer.importSuccess", {
-          collections: res.collectionsImported,
-          rules: res.rulesImported,
-        }),
-        false,
-        undefined,
-        { tone: "success" },
-      );
+      if (res.autoWatchDisabledCount > 0) {
+        showNotice(
+          t("tidyRules.transfer.importSuccessAutoPaused", {
+            collections: res.collectionsImported,
+            rules: res.rulesImported,
+            paused: res.autoWatchDisabledCount,
+            names: res.autoWatchDisabledNames.join("、"),
+          }),
+          false,
+          undefined,
+          { tone: "warning", durationMs: 8000 },
+        );
+      } else {
+        showNotice(
+          t("tidyRules.transfer.importSuccess", {
+            collections: res.collectionsImported,
+            rules: res.rulesImported,
+          }),
+          false,
+          undefined,
+          { tone: "success" },
+        );
+      }
     } catch (err) {
       importError.set(err instanceof Error ? err.message : String(err));
     }
@@ -446,6 +468,17 @@ export function SmartRulesTransferDialog() {
                     {(rule) => <Badge label={tidyRuleDisplayName(rule())} />}
                   </Each>
                 </View>
+                <If when={importAutoWatchConflicts().length > 0}>
+                  <View class="mt-1 flex-row items-start gap-1.5 rounded-sm bg-muted/70 px-2 py-1.5">
+                    <Icon name="alert-circle" size={13} tone="muted" class="mt-0.5 shrink-0" />
+                    <Text class="flex-1 text-[11px] text-muted-foreground">
+                      {t("tidyRules.transfer.importAutoWatchWarning", {
+                        count: importAutoWatchConflicts().length,
+                        names: importAutoWatchConflicts().join("、"),
+                      })}
+                    </Text>
+                  </View>
+                </If>
               </View>
             </If>
 
