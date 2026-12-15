@@ -103,7 +103,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / Cut / Paste |
 | `Ctrl+Shift+C` | Copy selected file paths to clipboard |
 | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Undo / Redo file operation |
-| `Delete` / `Shift+Delete` | Move to Recycle Bin / Permanent delete |
+| `Delete` (`Ctrl+D`) / `Shift+Delete` | Move to Recycle Bin / Permanent delete |
 | `` Ctrl+` `` | Open current folder in Windows Terminal |
 | `Ctrl+,` | Open Settings |
 

@@ -862,3 +862,54 @@ test("external file drops return to the current folder over files and blank spac
     FileSystem.deleteEntries([root]);
   }
 });
+
+test("supports Ctrl+D as a default shortcut alias for moving selected items to Recycle Bin", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "ctrl-d-trash-" + Date.now());
+  try {
+    const first = FileSystem.createFile(root, "trash-via-ctrl-d.txt");
+    FileSystem.createFile(root, "stay-while-editing.txt");
+    const trashedBatches: string[][] = [];
+
+    const app = await open(APP_ENTRY, {
+      ...DESKTOP,
+      modules: {
+        "os-shell": {
+          "OsShell.startTrashJob": (paths: string[]) => {
+            trashedBatches.push([...paths]);
+            FileSystem.deleteEntries(paths);
+            return 91;
+          },
+          "OsShell.pollTrashJob": () => ({
+            jobId: 91,
+            state: "done",
+            totalItems: 1,
+            processedItems: 1,
+            totalBytes: 0,
+            processedBytes: 0,
+            currentName: "trash-via-ctrl-d.txt",
+            error: null,
+          }),
+          "OsShell.releaseTrashJob": () => {},
+        },
+      },
+    });
+    await app.waitFor("App.tsx");
+    await enterFolder(app, root);
+    await app.waitFor("label:trash-via-ctrl-d.txt");
+
+    // Select a file and press Ctrl+D -> moves to Recycle Bin
+    await app.press("label:trash-via-ctrl-d.txt");
+    await app.keyboard.press("mod+d");
+    await app.waitFor("label:trash-via-ctrl-d.txt", { state: "gone" });
+    expect(trashedBatches).toEqual([[first]]);
+
+    // While typing inside an input (when: "notEditing"), Ctrl+D must not delete selected files
+    await app.press("label:stay-while-editing.txt");
+    await app.keyboard.press("mod+f");
+    await app.keyboard.press("mod+d");
+    await app.waitFor("label:stay-while-editing.txt");
+    expect(trashedBatches.length).toBe(1);
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});

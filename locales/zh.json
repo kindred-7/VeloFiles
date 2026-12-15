@@ -1237,7 +1237,7 @@
         "selectAll": "全选",
         "selectAllDesc": "选中当前目录中的全部项目。",
         "deleteToTrash": "移至回收站",
-        "deleteToTrashDesc": "将所选项目删除至系统回收站。",
+        "deleteToTrashDesc": "将所选项目删除至系统回收站（默认同时支持 Ctrl+D）。",
         "permanentDelete": "永久删除",
         "permanentDeleteDesc": "跳过回收站直接永久删除所选项目（需确认）。",
         "undo": "撤销文件操作",

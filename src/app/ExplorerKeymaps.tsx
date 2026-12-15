@@ -332,6 +332,9 @@ export function bindExplorerWindowKeymaps(options: {
     }
     bindAction("selectAll", () => selectAll(), { when: "notEditing" });
     bindAction("deleteToTrash", () => void confirmDelete(undefined, false), { when: "notEditing" });
+    if (!isShortcutCustomized("deleteToTrash") && !isKeystrokeBound("mod+d")) {
+      bindOne("mod+d", () => void confirmDelete(undefined, false), { when: "notEditing" });
+    }
     bindAction("permanentDelete", () => void confirmDelete(undefined, true), {
       when: "notEditing",
     });

@@ -206,6 +206,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     id: "deleteToTrash",
     group: "files",
     defaultKey: "delete",
+    fallbackAlias: "mod+d",
     icon: "trash-2",
     labelKey: "settings.shortcuts.actions.deleteToTrash",
     descKey: "settings.shortcuts.actions.deleteToTrashDesc",

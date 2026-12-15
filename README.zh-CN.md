@@ -103,7 +103,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | 复制 / 剪切 / 粘贴 |
 | `Ctrl+Shift+C` | 复制选中文件的完整路径 |
 | `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`） | 撤销 / 重做文件操作 |
-| `Delete` / `Shift+Delete` | 移至回收站 / 永久删除 |
+| `Delete`（`Ctrl+D`）/ `Shift+Delete` | 移至回收站 / 永久删除 |
 | `` Ctrl+` `` | 在 Windows Terminal 中打开当前目录 |
 | `Ctrl+,` | 打开设置 |
 

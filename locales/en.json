@@ -1237,7 +1237,7 @@
         "selectAll": "Select All",
         "selectAllDesc": "Select all items in the current folder.",
         "deleteToTrash": "Move to Recycle Bin",
-        "deleteToTrashDesc": "Send selected items to the system Recycle Bin.",
+        "deleteToTrashDesc": "Send selected items to the system Recycle Bin (Ctrl+D also works by default).",
         "permanentDelete": "Delete Permanently",
         "permanentDeleteDesc": "Bypass the Recycle Bin and permanently delete selected items.",
         "undo": "Undo File Operation",
