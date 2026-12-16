@@ -53,9 +53,27 @@ jobs:
         with:
           version: 0.9.0
 
-      - name: Verify NSH CLI & Type-check
+      - name: Verify NSH CLI & Type-check (prefetch nshms packages)
         run: |
           nsh --version
+          nsh check
+        continue-on-error: true
+
+      - name: Pin nsh-core to 0.9.0 in nshms packages (workaround: ">=0.7" drifts to 0.10)
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:USERPROFILE\.nsh\nshms" -Recurse -Filter Cargo.toml |
+            ForEach-Object {
+              (Get-Content $_.FullName -Raw) -replace '">=0\.7"', '"=0.9.0"' |
+                Set-Content $_.FullName -NoNewline
+            }
+          Get-ChildItem "$env:USERPROFILE\.nsh\nshms" -Recurse -Filter Cargo.toml |
+            Select-String -Pattern 'nsh-core' -Context 0, 1 |
+            Out-String |
+            Write-Host
+
+      - name: Verify NSH CLI & Type-check
+        run: |
           nsh check
 
       - name: Build bundle
