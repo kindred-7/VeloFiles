@@ -643,6 +643,7 @@ test("shortcut registry normalizes keys, validates reserved/standalone keys, and
     defaultPrevented: false,
     timestamp: 0,
     cancelled: false,
+    isComposing: false,
   });
 
   expect(parseKeyEventToShortcut(makeKeyEvent("Escape", "Escape"))).toEqual({ kind: "cancel" });
