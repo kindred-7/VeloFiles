@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Video Poster Thumbnails in Grid & Details Views**: Grid view and the Details pane now show the same poster frame Windows Explorer does for video files (and for any other format an installed codec or thumbnail pack provides), extracted through the shell thumbnail provider with a bounded in-memory cache; files without a provider keep their file icon.
+- **Click-to-Rename**: Clicking an already-selected file or folder enters inline rename; a double-click still opens it.
 
 ## [0.4.3] - 2026-12-13
 
