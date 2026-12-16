@@ -934,7 +934,7 @@
       "general": "常规",
       "generalDesc": "启动行为、系统集成、系统托盘与新窗口默认打开位置。",
       "appearance": "外观",
-      "appearanceDesc": "显示语言、主题风格、强调色、窗口材质、字体字号与文件图标样式。",
+      "appearanceDesc": "显示语言、主题风格、强调色、窗口材质、侧栏同步、字体字号与文件图标样式。",
       "files": "文件与文件夹",
       "filesDesc": "隐藏项目、彩色标签、文件夹大小计算、快速访问同步与右键菜单扩展。",
       "preview": "文件预览",
@@ -1010,6 +1010,13 @@
       "micaAltA11y": "Mica Alt 窗口材质",
       "solid": "纯色",
       "solidA11y": "纯色窗口材质"
+    },
+    "sidebar": {
+      "title": "侧栏收起与展开",
+      "syncAll": "同步所有窗口",
+      "syncAllA11y": "侧栏收起与展开同步所有窗口",
+      "perWindow": "仅当前窗口",
+      "perWindowA11y": "侧栏收起与展开仅控制当前窗口"
     },
     "icons": {
       "title": "文件图标",

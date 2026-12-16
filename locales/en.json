@@ -934,7 +934,7 @@
       "general": "General",
       "generalDesc": "Startup behavior, Windows integration, system tray, and default open location.",
       "appearance": "Appearance",
-      "appearanceDesc": "Display language, theme preset, accent color, window material, typography, and file icon set.",
+      "appearanceDesc": "Display language, theme preset, accent color, window material, sidebar sync, typography, and file icon set.",
       "files": "Files & folders",
       "filesDesc": "Hidden items, colored tags, folder sizes, Windows Quick Access sync, and pinned context menu.",
       "preview": "File Preview",
@@ -1010,6 +1010,13 @@
       "micaAltA11y": "Mica Alt window material",
       "solid": "Solid",
       "solidA11y": "Solid window material"
+    },
+    "sidebar": {
+      "title": "Sidebar Collapse & Expand",
+      "syncAll": "Sync All Windows",
+      "syncAllA11y": "Sync sidebar collapse and expand across all windows",
+      "perWindow": "This Window Only",
+      "perWindowA11y": "Control sidebar collapse and expand in the current window only"
     },
     "icons": {
       "title": "File icons",

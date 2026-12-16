@@ -20,13 +20,16 @@ import {
   setFontSizePreference,
   setIconStyle,
   setLanguagePreference,
+  setSidebarSyncMode,
   setThemePreference,
   setWindowBackdrop,
+  sidebarSyncMode,
   systemFonts,
   systemFontsLoading,
   themePref,
   windowBackdrop,
   type IconStyle,
+  type SidebarSyncMode,
   type ThemePreference,
   type WindowBackdropPreference,
 } from "../../store";
@@ -87,6 +90,23 @@ const BACKDROP_OPTIONS: { id: WindowBackdropPreference; label: () => string; a11
   { id: "window", label: () => t("settings.backdrop.mica"), a11y: () => t("settings.backdrop.micaA11y") },
   { id: "sidebar", label: () => t("settings.backdrop.micaAlt"), a11y: () => t("settings.backdrop.micaAltA11y") },
   { id: "none", label: () => t("settings.backdrop.solid"), a11y: () => t("settings.backdrop.solidA11y") },
+];
+
+const SIDEBAR_SYNC_OPTIONS: {
+  id: SidebarSyncMode;
+  label: () => string;
+  a11y: () => string;
+}[] = [
+  {
+    id: "all",
+    label: () => t("settings.sidebar.syncAll"),
+    a11y: () => t("settings.sidebar.syncAllA11y"),
+  },
+  {
+    id: "window",
+    label: () => t("settings.sidebar.perWindow"),
+    a11y: () => t("settings.sidebar.perWindowA11y"),
+  },
 ];
 
 export function SettingsAppearanceSection(props: { showCard: ShowCardFn }) {
@@ -214,6 +234,23 @@ export function SettingsAppearanceSection(props: { showCard: ShowCardFn }) {
                   a11y={opt().a11y()}
                   selected={windowBackdrop() === opt().id}
                   onPress={() => setWindowBackdrop(opt().id)}
+                />
+              )}
+            </Each>
+          </View>
+        </SettingCard>
+      </If>
+
+      <If when={props.showCard("appearance", SETTINGS_KEYWORDS.sidebar)}>
+        <SettingCard title={t("settings.sidebar.title")}>
+          <View class="flex-row gap-2">
+            <Each of={SIDEBAR_SYNC_OPTIONS} key={(opt) => opt.id}>
+              {(opt) => (
+                <OptionChip
+                  label={opt().label()}
+                  a11y={opt().a11y()}
+                  selected={sidebarSyncMode() === opt().id}
+                  onPress={() => setSidebarSyncMode(opt().id)}
                 />
               )}
             </Each>

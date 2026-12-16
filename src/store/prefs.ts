@@ -1,5 +1,5 @@
 // Persistent user preferences & UI layout toggles backed by NSH Storage.
-import { batch, platform, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, platform, setColorScheme, setTheme, signal, Storage, type Signal } from "nsh";
 import { Application, isAvailable as desktopAvailable } from "nsh/desktop";
 import { FileSystem } from "explorer-fs";
 import { OsShell } from "os-shell";
@@ -11,6 +11,7 @@ import {
   type LanguagePreference,
 } from "../i18n";
 import { logWarn } from "../logger";
+import { currentWindowId } from "./windows";
 import {
   applyUiFontFamily,
   applyUiFontSize,
@@ -35,6 +36,8 @@ export type IconStyle = "lucide" | "system";
 export type GlobalHotkeyCombo = "alt+space" | "ctrl+shift+space" | "ctrl+alt+space" | "alt+q";
 export type DefaultOpenLocation = "home" | "desktop" | "downloads" | "documents" | "user";
 export type WindowBackdropPreference = "none" | "window" | "sidebar";
+/** Whether the sidebar collapse/expand state follows every window or only the acting one. */
+export type SidebarSyncMode = "all" | "window";
 export type DiskTreeMetric = "size" | "files";
 export type DiskTreeSort = "metric" | "oldest" | "newest";
 export type DiskTreeWorkerPreset = "miser" | "balanced" | "aggressive" | "max";
@@ -183,6 +186,7 @@ interface SavedPrefs {
   compactView?: boolean;
   iconStyle?: IconStyle;
   sidebarOpen?: boolean;
+  sidebarSyncMode?: SidebarSyncMode;
   sidebarWidth?: number;
   detailsWidth?: number;
   theme?: ThemePreference;
@@ -338,7 +342,10 @@ const _showHidden = signal(false);
 const _showFileExtensions = signal(true);
 const _compactView = signal(false);
 const _iconStyle = signal<IconStyle>("system");
+const _sidebarSyncMode = signal<SidebarSyncMode>("all");
 const _sidebarOpen = signal(true);
+/** Per-window sidebar visibility, active only while `sidebarSyncMode` is `"window"`. */
+const _sidebarOpenByWindow = new Map<string, Signal<boolean>>();
 const _detailsOpen = signal(false);
 const _sidebarWidth = signal(224);
 const _detailsWidth = signal(268);
@@ -581,6 +588,7 @@ function persistPrefs() {
     compactView: _compactView(),
     iconStyle: _iconStyle(),
     sidebarOpen: _sidebarOpen(),
+    sidebarSyncMode: _sidebarSyncMode(),
     sidebarWidth: _sidebarWidth(),
     detailsWidth: _detailsWidth(),
     theme: _themePref(),
@@ -664,6 +672,9 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
       if (typeof saved.compactView === "boolean") _compactView.set(saved.compactView);
       if (saved.iconStyle === "lucide" || saved.iconStyle === "system") _iconStyle.set(saved.iconStyle);
       if (typeof saved.sidebarOpen === "boolean") _sidebarOpen.set(saved.sidebarOpen);
+      if (saved.sidebarSyncMode === "all" || saved.sidebarSyncMode === "window") {
+        _sidebarSyncMode.set(saved.sidebarSyncMode);
+      }
       if (typeof saved.sidebarWidth === "number" && saved.sidebarWidth >= 180 && saved.sidebarWidth <= 360) {
         _sidebarWidth.set(saved.sidebarWidth);
       }
@@ -1060,7 +1071,27 @@ export const showFileExtensions = () => _showFileExtensions();
 export const newFolderDialog = () => _newFolderDialog();
 export const compactView = () => _compactView();
 export const iconStyle = () => _iconStyle();
-export const sidebarOpen = () => _sidebarOpen();
+export const sidebarSyncMode = () => _sidebarSyncMode();
+
+function sidebarOpenSignalFor(windowId: string): Signal<boolean> {
+  let open = _sidebarOpenByWindow.get(windowId);
+  if (!open) {
+    open = signal(_sidebarOpen());
+    _sidebarOpenByWindow.set(windowId, open);
+  }
+  return open;
+}
+
+/**
+ * Sidebar visibility of `windowId` (the acting window when omitted): per window while
+ * `sidebarSyncMode` is `"window"`, the shared state otherwise.
+ */
+export function sidebarOpen(windowId?: string): boolean {
+  if (_sidebarSyncMode() === "window") {
+    return sidebarOpenSignalFor(windowId ?? currentWindowId())();
+  }
+  return _sidebarOpen();
+}
 export const detailsOpen = () => _detailsOpen();
 export const sidebarWidth = () => _sidebarWidth();
 export const detailsWidth = () => _detailsWidth();
@@ -1537,9 +1568,31 @@ export function setWindowBackdrop(backdrop: WindowBackdropPreference) {
   persistPrefs();
 }
 
-export function toggleSidebar() {
-  _sidebarOpen.update((v) => !v);
+export function toggleSidebar(windowId?: string) {
+  const next = !sidebarOpen(windowId);
+  if (_sidebarSyncMode() === "window") {
+    sidebarOpenSignalFor(windowId ?? currentWindowId()).set(next);
+  }
+  _sidebarOpen.set(next);
   persistPrefs();
+}
+
+/** Switches sidebar collapse/expand between shared and per-window control. */
+export function setSidebarSyncMode(mode: SidebarSyncMode) {
+  if (_sidebarSyncMode() === mode) return;
+  if (mode === "window") {
+    // Every window keeps the shared appearance it shows now and diverges from here on.
+    for (const open of _sidebarOpenByWindow.values()) open.set(_sidebarOpen());
+  } else {
+    // Sync every window to the state of the window that changed the setting.
+    _sidebarOpen.set(sidebarOpenSignalFor(currentWindowId())());
+  }
+  _sidebarSyncMode.set(mode);
+  persistPrefs();
+}
+
+export function cleanupWindowSidebar(windowId: string) {
+  _sidebarOpenByWindow.delete(windowId);
 }
 
 export function toggleDetailsPane() {

@@ -14,6 +14,7 @@ import {
   closeTab,
   closeTabsToLeft,
   closeTabsToRight,
+  currentWindowId,
   duplicateTab,
   finishTabDrag,
   HOME_VIEW_PATH,
@@ -90,6 +91,8 @@ export function TopTabTitleBar(props: { onCloseLastTab?: () => void }) {
   let tabScrollRef: ScrollRef | null = null;
   const doubleClickDetector = createTabDoubleClickDetector();
   const wheelStepper = createTabWheelStepper();
+  const windowId = currentWindowId();
+  const sidebarVisible = () => sidebarOpen(windowId);
 
   const handleCloseTab = (tabId: string) => {
     doubleClickDetector.reset();
@@ -250,9 +253,9 @@ export function TopTabTitleBar(props: { onCloseLastTab?: () => void }) {
         <View class="shrink-0 pb-1">
           <IconButton
             icon="panel-left"
-            accessibilityLabel={sidebarOpen() ? t("tabs.hideSidebar") : t("tabs.showSidebar")}
-            selected={sidebarOpen()}
-            onPress={toggleSidebar}
+            accessibilityLabel={sidebarVisible() ? t("tabs.hideSidebar") : t("tabs.showSidebar")}
+            selected={sidebarVisible()}
+            onPress={() => toggleSidebar(windowId)}
           />
         </View>
 

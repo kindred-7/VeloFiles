@@ -73,6 +73,7 @@ export const SETTINGS_KEYWORDS = {
   theme: "appearance theme dark light gray color mode 主题 深色 浅色 深灰 外观",
   accent: "accent color swatch blue purple green orange rose slate 强调色 颜色",
   backdrop: "window material backdrop mica translucent solid 窗口 材质 云母 纯色",
+  sidebar: "sidebar side bar collapse expand sync all windows per window independent 侧栏 侧边栏 收起 展开 隐藏 显示 同步 所有窗口 单个窗口 当前窗口 独立",
   typography: "font family size typography noto sans sc system fonts 字体 字号 思源黑体 大小 微软雅黑",
   icons: "file icons lucide windows system native 图标 系统",
   folderView: "remember view per folder global layout details grid columns icon size 按文件夹 记忆 视图 全局 分栏 图标 布局",

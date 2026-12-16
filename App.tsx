@@ -51,6 +51,7 @@ import {
   cancelUpdateDownload,
   cleanupWindowDragRefs,
   cleanupWindowShelf,
+  cleanupWindowSidebar,
   closeLauncher,
   closeReleaseNotesModal,
   confirmQuitIfBusy,
@@ -183,13 +184,13 @@ function App(props: { windowId: string; onCloseWindow: () => void }) {
       >
         <ResizablePanel
           fixed
-          visible={sidebarOpen()}
+          visible={sidebarOpen(props.windowId)}
           size={sidebarWidth()}
           minSize={196}
           maxSize={340}
           onResize={({ size }) => setSidebarWidth(size)}
         >
-          <If when={sidebarOpen()}>
+          <If when={sidebarOpen(props.windowId)}>
             <Sidebar />
           </If>
         </ResizablePanel>
@@ -354,6 +355,7 @@ function ExplorerWindow(props: { spec: ExplorerWindowSpec; onQuitRequested: () =
     unregisterWindowActionUi(spec.id, actionUi);
     cleanupWindowDragRefs(spec.id);
     cleanupWindowShelf(spec.id);
+    cleanupWindowSidebar(spec.id);
     closeReleaseNotesModal(spec.id);
   });
 
