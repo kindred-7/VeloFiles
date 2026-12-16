@@ -51,6 +51,8 @@ import {
 
 export const COMPACT_LIST_COL_WIDTH = 224;
 export const COMPACT_LIST_COL_GAP = 4;
+/** Vertical gap between stacked rows inside a column; matches each column's `gap-1`. */
+export const COMPACT_LIST_ROW_GAP = 4;
 
 interface CompactListItemProps {
   pane: PaneId;
@@ -251,6 +253,7 @@ function FlatCompactList(props: FileCompactListProps) {
         compact: compactView(),
         colWidth: COMPACT_LIST_COL_WIDTH,
         colGap: COMPACT_LIST_COL_GAP,
+        rowGap: COMPACT_LIST_ROW_GAP,
         padX: 8,
         padY: 4,
       }),
@@ -325,7 +328,7 @@ function FlatCompactList(props: FileCompactListProps) {
         contentClass="px-2 py-1 gap-1"
       >
         {(col) => (
-          <View style={{ width: COMPACT_LIST_COL_WIDTH }} class="shrink-0">
+          <View style={{ width: COMPACT_LIST_COL_WIDTH }} class="shrink-0 gap-1">
             <Each of={col().items} key={(entry) => entry.path}>
               {(entry) => (
                 <CompactListItem

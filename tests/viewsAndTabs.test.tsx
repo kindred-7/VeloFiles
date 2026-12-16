@@ -971,7 +971,7 @@ test("marquee drag-selection selects multiple items in Details and Grid views an
     { kind: "entry" as const, id: e2.path, entry: e2 },
     { kind: "entry" as const, id: e3.path, entry: e3 },
   ];
-  // Group header is y=[2..28], e1=[28..56], e2=[56..84], e3=[84..112]
+  // Group header is y=[2..28], e1=[32..60], e2=[64..92], e3=[96..124] (rows keep a 4px gap)
   expect(
     hitTestDetailsRows(detailsRows, { left: 100, top: 30, right: 300, bottom: 80 }, { compact: false, rowWidth: 600 }),
   ).toEqual([e1.path, e2.path]);

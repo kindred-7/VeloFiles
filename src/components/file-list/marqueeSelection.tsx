@@ -41,6 +41,8 @@ const AUTO_SCROLL_EDGE_PX = 30;
 const AUTO_SCROLL_INTERVAL_MS = 16;
 const BLANK_PRESS_SUPPRESS_MS = 150;
 const DEFAULT_GROUP_HEADER_HEIGHT = 26;
+/** Vertical gap between rows; matches FileDetailsList <List contentClass="px-2 py-0.5 gap-1">. */
+export const DETAILS_ROW_GAP = 4;
 
 const lastMarqueeEndByPane = new Map<string, number>();
 
@@ -213,7 +215,7 @@ export function hitTestDetailsRows(
     measuredHeights?: ReadonlyMap<string, number>;
   },
 ): string[] {
-  // Matches FileDetailsList <List contentClass="px-2 py-0.5 gap-0">
+  // Matches FileDetailsList <List contentClass="px-2 py-0.5 gap-1">
   const padX = 8;
   const padTop = 2;
   const entryLeft = padX;
@@ -230,9 +232,10 @@ export function hitTestDetailsRows(
   const hasMeasured = (opts.measuredHeights?.size ?? 0) > 0;
   const groups = knownGroupCount(rows);
   if (!hasMeasured && groups === 0) {
-    const startIdx = Math.max(0, Math.floor((rect.top - padTop) / defaultEntryH));
+    const step = defaultEntryH + DETAILS_ROW_GAP;
+    const startIdx = Math.max(0, Math.floor((rect.top - padTop) / step));
     for (let i = startIdx; i < rows.length; i++) {
-      const y = padTop + i * defaultEntryH;
+      const y = padTop + i * step;
       if (y >= rect.bottom) break;
       const row = rowAt(rows, i);
       if (row.kind === "entry" && y + defaultEntryH > rect.top) {
@@ -252,7 +255,7 @@ export function hitTestDetailsRows(
     if (row.kind === "entry" && rowBottom > rect.top && y < rect.bottom) {
       hits.push(row.entry.path);
     }
-    y = rowBottom;
+    y = rowBottom + DETAILS_ROW_GAP;
     if (y >= rect.bottom) break;
   }
 
@@ -267,7 +270,10 @@ export function estimateDetailsContentHeight(
   const defaultEntryH = compact ? 24 : 28;
   const groups = knownGroupCount(rows);
   if (groups !== null && rows.length > 2000) {
-    return 4 + groups * DEFAULT_GROUP_HEADER_HEIGHT + (rows.length - groups) * defaultEntryH;
+    const gaps = rows.length > 1 ? (rows.length - 1) * DETAILS_ROW_GAP : 0;
+    return (
+      4 + groups * DEFAULT_GROUP_HEADER_HEIGHT + (rows.length - groups) * defaultEntryH + gaps
+    );
   }
   let total = 4; // py-0.5 top + bottom
   for (let i = 0; i < rows.length; i++) {
@@ -275,6 +281,7 @@ export function estimateDetailsContentHeight(
     total +=
       measuredHeights?.get(row.id) ??
       (row.kind === "group" ? DEFAULT_GROUP_HEADER_HEIGHT : defaultEntryH);
+    if (i > 0) total += DETAILS_ROW_GAP;
   }
   return total;
 }
@@ -386,6 +393,7 @@ export function hitTestCompactListColumns(
     compact: boolean;
     colWidth: number;
     colGap: number;
+    rowGap: number;
     padX?: number;
     padY?: number;
   },
@@ -393,6 +401,7 @@ export function hitTestCompactListColumns(
   const padX = opts.padX ?? 8;
   const padY = opts.padY ?? 4;
   const rowH = opts.compact ? 24 : 28;
+  const rowStep = rowH + opts.rowGap;
   const colStep = opts.colWidth + opts.colGap;
   const hits: string[] = [];
 
@@ -407,10 +416,10 @@ export function hitTestCompactListColumns(
     if (rect.right <= colLeft || rect.left >= colRight) continue;
 
     const col = rowAt(columns, c);
-    const firstRow = Math.max(0, Math.floor((rect.top - padY) / rowH));
-    const lastRow = Math.min(col.items.length - 1, Math.floor((rect.bottom - padY) / rowH));
+    const firstRow = Math.max(0, Math.floor((rect.top - padY) / rowStep));
+    const lastRow = Math.min(col.items.length - 1, Math.floor((rect.bottom - padY) / rowStep));
     for (let r = firstRow; r <= lastRow; r++) {
-      const top = padY + r * rowH;
+      const top = padY + r * rowStep;
       const bottom = top + rowH;
       if (rect.bottom > top && rect.top < bottom) {
         hits.push(col.items[r].path);

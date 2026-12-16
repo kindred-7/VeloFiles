@@ -99,6 +99,7 @@ import { ArchiveHeaderBanner } from "./file-list/ArchiveHeaderBanner";
 import {
   COMPACT_LIST_COL_GAP,
   COMPACT_LIST_COL_WIDTH,
+  COMPACT_LIST_ROW_GAP,
   FileCompactList,
 } from "./file-list/FileCompactList";
 import { createExternalDrop } from "./file-list/fileListInteractions";
@@ -112,7 +113,7 @@ import {
   type IndexedDetailsListSource,
   type IndexedGridListSource,
 } from "./file-list/listSources";
-import { wasMarqueeJustEnded } from "./file-list/marqueeSelection";
+import { DETAILS_ROW_GAP, wasMarqueeJustEnded } from "./file-list/marqueeSelection";
 import {
   DualPaneHeader,
   GRID_SIZE_METRICS,
@@ -169,10 +170,14 @@ export function FileListView(props: {
     if (mode === "list") {
       const w = listViewportWidth();
       const h = listViewportHeight();
-      const rowH = compactView() ? 24 : 28;
+      // Rows stack with COMPACT_LIST_ROW_GAP: n rows span n * pitch - COMPACT_LIST_ROW_GAP.
+      const rowPitch = (compactView() ? 24 : 28) + COMPACT_LIST_ROW_GAP;
       if (h > 0) {
         // Reserve ~18px for vertical padding & horizontal scrollbar so the bottom item is never clipped.
-        setPaneListRowCount(pane(), Math.max(1, Math.floor((h - 18) / rowH)));
+        setPaneListRowCount(
+          pane(),
+          Math.max(1, Math.floor((h - 18 + COMPACT_LIST_ROW_GAP) / rowPitch)),
+        );
       }
       if (w > 0) {
         setPaneGridColumnCount(
@@ -638,11 +643,12 @@ export function FileListView(props: {
       const idx = rows.findEntryIndex(focusPath);
       if (idx === -1) return;
       lastHandledScrollSeq = seq;
-      const rowStep = compactView() ? 24 : 28;
+      // Row pitch includes DETAILS_ROW_GAP (the Details list's gap-1 row spacing).
+      const rowStep = (compactView() ? 24 : 28) + DETAILS_ROW_GAP;
       let top = 0;
       if (idx <= 2000) {
         for (let i = 0; i < idx; i++) {
-          top += rows.at(i)?.kind === "group" ? 34 : rowStep;
+          top += rows.at(i)?.kind === "group" ? 34 + DETAILS_ROW_GAP : rowStep;
         }
       } else {
         top = idx * rowStep;

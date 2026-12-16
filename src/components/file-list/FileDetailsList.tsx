@@ -214,7 +214,7 @@ export function FileDetailsList(props: {
           props.onScrollMetrics(e.offset.y, e.size.height);
         }}
         class="flex-1"
-        contentClass="px-2 py-0.5 gap-0"
+        contentClass="px-2 py-0.5 gap-1"
       >
         {(row) => (
           <If
