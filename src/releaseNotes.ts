@@ -206,6 +206,21 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.2": {
+    date: "2026-12-16",
+    en: `### Added
+- **Per-Window Sidebar Control**: The new "Sidebar Collapse & Expand" setting in Appearance keeps sidebar collapse/expand either in sync across all windows (default) or under each window's own control.
+
+### Changed
+- **Row Spacing in Details & List Views**: File rows in Details and List views now keep a 4px gap so hover and selection backgrounds no longer touch between rows.
+- **NSH 0.10.0 Upgrade**: The app and all bundled extensions now build on \`nsh-core\` 0.10.0; development requires the NSH CLI 0.10.0+.`,
+    zh: `### Added
+- **侧栏按窗口独立控制**：外观设置新增「侧栏收起与展开」选项，可选择所有窗口同步收起/展开（默认），或仅控制当前窗口。
+
+### Changed
+- **详情与列表视图行间距**：详情与列表视图的文件行之间保留 4px 间距，悬停与选中背景不再贴合。
+- **升级 NSH 0.10.0**：应用与全部内置扩展升级至 \`nsh-core\` 0.10.0，开发环境需 NSH CLI 0.10.0+。`,
+  },
   "0.5.1": {
     date: "2026-12-16",
     en: `### Added

@@ -5,6 +5,15 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-16
+
+### Added
+- **Per-Window Sidebar Control**: The new "Sidebar Collapse & Expand" setting in Appearance keeps sidebar collapse/expand either in sync across all windows (default) or under each window's own control.
+
+### Changed
+- **Row Spacing in Details & List Views**: File rows in Details and List views now keep a 4px gap so hover and selection backgrounds no longer touch between rows.
+- **NSH 0.10.0 Upgrade**: The app and all bundled extensions now build on `nsh-core` 0.10.0; development requires the NSH CLI 0.10.0+.
+
 ## [0.5.1] - 2026-12-16
 
 ### Added
