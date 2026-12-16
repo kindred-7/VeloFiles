@@ -5,7 +5,7 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.0] - 2026-12-16
+## [0.5.1] - 2026-12-16
 
 ### Added
 - **Explorer-Style New Folder Creation & Naming Dialog Toggle**: Creating a folder (`Ctrl+Shift+N`, New menu) now makes it directly in the current directory and drops into inline rename, with automatic ` (2)` suffixes on name collisions; the new "New folder naming dialog" switch in Settings restores the classic dialog, and menu labels show `…` only when the dialog is enabled.
