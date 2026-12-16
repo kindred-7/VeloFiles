@@ -10,9 +10,9 @@
 
 [English](README.md) · 简体中文
 
-[![CI](https://github.com/shixiaozhong/VeloFiles/actions/workflows/ci.yml/badge.svg)](https://github.com/shixiaozhong/VeloFiles/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/shixiaozhong/VeloFiles?display_name=tag)](https://github.com/shixiaozhong/VeloFiles/releases)
-[![Downloads](https://img.shields.io/github/downloads/shixiaozhong/VeloFiles/total?color=8B5CF6)](https://github.com/shixiaozhong/VeloFiles/releases)
+[![CI](https://github.com/kindred-7/VeloFiles/actions/workflows/ci.yml/badge.svg)](https://github.com/kindred-7/VeloFiles/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kindred-7/VeloFiles?display_name=tag)](https://github.com/kindred-7/VeloFiles/releases)
+[![Downloads](https://img.shields.io/github/downloads/kindred-7/VeloFiles/total?color=8B5CF6)](https://github.com/kindred-7/VeloFiles/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6)](#下载与安装)
 [![Built with](https://img.shields.io/badge/built%20with-NSH%20%2B%20Rust-F74C00)](#开发与构建)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22C55E)](LICENSE)
@@ -22,6 +22,8 @@
 </div>
 
 ---
+
+> 本仓库是 [`shixiaozhong/VeloFiles`](https://github.com/shixiaozhong/VeloFiles) 的个人 fork,版本发布与应用内更新渠道由本仓库独立维护,原始项目见上游仓库。
 
 ## 核心特性
 
@@ -64,7 +66,7 @@
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/shixiaozhong/VeloFiles/releases) 下载最新 **Windows 10 / 11 (x64)** 版本：
+前往 [GitHub Releases](https://github.com/kindred-7/VeloFiles/releases) 下载最新 **Windows 10 / 11 (x64)** 版本：
 
 | 安装包类型 | 文件命名格式 | 适用场景 |
 | :--- | :--- | :--- |
@@ -176,7 +178,7 @@ pwsh -File scripts/package-windows.ps1
 ## 参与贡献与文档
 
 - 查看 [CHANGELOG.md](CHANGELOG.md) 了解版本变更，查看 [DESIGN.md](DESIGN.md) 了解设计说明。
-- 欢迎通过 [Bug 反馈](https://github.com/shixiaozhong/VeloFiles/issues/new?template=bug_report.yml) 或 [功能建议](https://github.com/shixiaozhong/VeloFiles/issues/new?template=feature_request.yml) 提交 Issue。
+- 欢迎通过 [Bug 反馈](https://github.com/kindred-7/VeloFiles/issues/new?template=bug_report.yml) 或 [功能建议](https://github.com/kindred-7/VeloFiles/issues/new?template=feature_request.yml) 提交 Issue。
 - 欢迎提交 Pull Request——请在提交前运行 `nsh check` 及相关单元/E2E 测试。
 
 ## 开源协议
@@ -185,10 +187,10 @@ pwsh -File scripts/package-windows.ps1
 
 ## Star 趋势
 
-<a href="https://www.star-history.com/#shixiaozhong/VeloFiles&Date">
+<a href="https://www.star-history.com/#kindred-7/VeloFiles&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=shixiaozhong/VeloFiles&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=shixiaozhong/VeloFiles&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=shixiaozhong/VeloFiles&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=kindred-7/VeloFiles&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=kindred-7/VeloFiles&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=kindred-7/VeloFiles&type=Date" />
   </picture>
 </a>

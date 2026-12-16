@@ -39,7 +39,7 @@ import {
   type ShowCardFn,
 } from "./settingsShared";
 
-const GITHUB_REPO_URL = "https://github.com/shixiaozhong/VeloFiles";
+const GITHUB_REPO_URL = "https://github.com/kindred-7/VeloFiles";
 
 export function SettingsAboutSection(props: { showCard: ShowCardFn; cpuCount: number }) {
   const copiedAboutInfo = signal(false);

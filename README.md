@@ -10,9 +10,9 @@ Tabbed workspace · Dual pane & File Shelf · Git status overlays · Cloud & WSL
 
 English · [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/shixiaozhong/VeloFiles/actions/workflows/ci.yml/badge.svg)](https://github.com/shixiaozhong/VeloFiles/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/shixiaozhong/VeloFiles?display_name=tag)](https://github.com/shixiaozhong/VeloFiles/releases)
-[![Downloads](https://img.shields.io/github/downloads/shixiaozhong/VeloFiles/total?color=8B5CF6)](https://github.com/shixiaozhong/VeloFiles/releases)
+[![CI](https://github.com/kindred-7/VeloFiles/actions/workflows/ci.yml/badge.svg)](https://github.com/kindred-7/VeloFiles/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/kindred-7/VeloFiles?display_name=tag)](https://github.com/kindred-7/VeloFiles/releases)
+[![Downloads](https://img.shields.io/github/downloads/kindred-7/VeloFiles/total?color=8B5CF6)](https://github.com/kindred-7/VeloFiles/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6)](#download--installation)
 [![Built with](https://img.shields.io/badge/built%20with-NSH%20%2B%20Rust-F74C00)](#development)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22C55E)](LICENSE)
@@ -22,6 +22,8 @@ English · [简体中文](README.zh-CN.md)
 </div>
 
 ---
+
+> A personal fork of [`shixiaozhong/VeloFiles`](https://github.com/shixiaozhong/VeloFiles). Releases and the in-app update channel are maintained independently in this repository; see the upstream repository for the original project.
 
 ## Features
 
@@ -64,7 +66,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Download & Installation
 
-Download the latest release for **Windows 10 / 11 (x64)** from [GitHub Releases](https://github.com/shixiaozhong/VeloFiles/releases):
+Download the latest release for **Windows 10 / 11 (x64)** from [GitHub Releases](https://github.com/kindred-7/VeloFiles/releases):
 
 | Package | File Pattern | Best For |
 | :--- | :--- | :--- |
@@ -176,7 +178,7 @@ pwsh -File scripts/package-windows.ps1
 ## Contributing & Docs
 
 - Read [CHANGELOG.md](CHANGELOG.md) for release history and [DESIGN.md](DESIGN.md) for design notes.
-- Found a bug or have a feature idea? Open a [Bug Report](https://github.com/shixiaozhong/VeloFiles/issues/new?template=bug_report.yml) or [Feature Request](https://github.com/shixiaozhong/VeloFiles/issues/new?template=feature_request.yml).
+- Found a bug or have a feature idea? Open a [Bug Report](https://github.com/kindred-7/VeloFiles/issues/new?template=bug_report.yml) or [Feature Request](https://github.com/kindred-7/VeloFiles/issues/new?template=feature_request.yml).
 - Pull requests are welcome — please run `nsh check` and relevant unit/E2E tests before submitting.
 
 ## License
@@ -185,10 +187,10 @@ Licensed under the [MIT License](LICENSE).
 
 ## Star History
 
-<a href="https://www.star-history.com/#shixiaozhong/VeloFiles&Date">
+<a href="https://www.star-history.com/#kindred-7/VeloFiles&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=shixiaozhong/VeloFiles&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=shixiaozhong/VeloFiles&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=shixiaozhong/VeloFiles&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=kindred-7/VeloFiles&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=kindred-7/VeloFiles&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=kindred-7/VeloFiles&type=Date" />
   </picture>
 </a>

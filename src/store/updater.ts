@@ -30,7 +30,7 @@ export type UpdateStatus =
   | "dev"
   | "error";
 
-const GITHUB_REPO_URL = "https://github.com/shixiaozhong/VeloFiles";
+const GITHUB_REPO_URL = "https://github.com/kindred-7/VeloFiles";
 const LAST_SEEN_VERSION_KEY = "explorer.updater.lastSeenVersion.v1";
 const PENDING_RELEASE_NOTES_KEY = "explorer.updater.pendingReleaseNotes.v1";
 const STARTUP_CHECK_DELAY_MS = 4000;
