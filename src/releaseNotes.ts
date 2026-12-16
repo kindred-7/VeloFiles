@@ -206,6 +206,68 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.1": {
+    date: "2026-12-16",
+    en: `### Added
+- **Explorer-Style New Folder Creation & Naming Dialog Toggle**: New folders (\`Ctrl+Shift+N\`, New menu) are created directly in the current directory and drop into inline rename, with automatic \` (2)\` suffixes on collisions; the "New folder naming dialog" switch in Settings restores the classic dialog, and menu labels show \`…\` only when it is enabled.
+
+### Changed
+- **Self-Scoped Links**: In-app GitHub links (About page, update notes) and README badges/links now point to this repository; the README notes its upstream origin.
+
+### Fixed
+- **Half-Screen Snap Support**: Lowered the window minimum width from 820 to 720 so two windows can split the screen evenly under Win11 snap layouts on high-DPI displays.`,
+    zh: `### Added
+- **资源管理器式新建文件夹与命名弹窗开关**：新建文件夹（\`Ctrl+Shift+N\`、「新建」菜单）直接在当前目录创建并进入行内重命名，重名自动追加 \` (2)\` 后缀；设置中新增「新建文件夹命名弹窗」开关可恢复经典弹窗，菜单文案仅在弹窗开启时显示省略号。
+
+### Changed
+- **链接指向本仓库**：应用内 GitHub 链接（关于页、更新说明）、README 徽章与链接改指本仓库；README 注明 fork 来源。
+
+### Fixed
+- **Win11 半屏贴靠支持**：窗口最小宽度由 820 降至 720，高缩放屏上两个窗口左右贴靠可均分屏幕。`,
+  },
+  "0.5.0": {
+    date: "2026-12-16",
+    en: `This release merges upstream \`shixiaozhong/VeloFiles\` development since v0.4.3 (up to commit \`39f9526\`) and repoints the built-in updater to this fork's own releases.
+
+### Added
+- **Video Poster Thumbnails in Grid & Details Views**: Shell poster frames for videos with a bounded in-memory cache (#17) (by @kingfree).
+- **Windows Clipboard Integration for File Operations**: Copied and cut files publish to the Windows clipboard for pasting into Explorer and other apps (#13).
+- **Resizable Details Name Column**: The Name column can be dragged wider, with the header kept in sync (#15).
+- **Video Thumbnail Card Polish & Shell Hover Infotips**
+- **\`Ctrl+D\` Move to Recycle Bin Shortcut**
+- **Silent Login Autostart Option**
+
+### Changed
+- **Self-Hosted Update Channel**: The built-in updater now checks this fork's GitHub Releases (\`kindred-7/VeloFiles\`).
+
+### Fixed
+- **Video Preview Playback**: Unified Quick Look controls, smooth 60fps scrubbing, no startup flash.
+- **Shell Thumbnail Request Sizing**: Fitted request sizes and isolated the negative cache.
+- **External File Drop Target**: Dropping external files can target a subfolder in the list (#16).
+- **New Folder Dialog Default Name Selection** (#14).
+- **Window Focus After Shell Selection** (#12).
+- **External Launch Working Directory** (#11) (by @Reamd7).`,
+    zh: `本版本合入上游 \`shixiaozhong/VeloFiles\` 自 v0.4.3 以来的全部开发（截至提交 \`39f9526\`），并将内置自动更新改指向本 fork 自己的发布渠道。
+
+### Added
+- **网格视图与详细信息窗格视频封面缩略图**：Windows Shell 视频首帧封面，带容量受限的内存缓存（#17）(by @kingfree)。
+- **文件操作接入 Windows 剪贴板**：复制与剪切的文件可粘贴到资源管理器、桌面及其它应用（#13）。
+- **详细信息视图名称列可拖宽**：与表头横向滚动保持同步（#15）。
+- **视频缩略图卡片优化与 Shell 悬浮信息**
+- **\`Ctrl+D\` 移入回收站快捷键**
+- **静默自启选项**
+
+### Changed
+- **更新通道改为本仓库**：内置自动更新改指向本 fork 的 GitHub Releases（\`kindred-7/VeloFiles\`）。
+
+### Fixed
+- **视频预览播放**：统一 Quick Look 控件、平滑 60fps 拖动、移除启动闪烁。
+- **Shell 缩略图请求尺寸**：修正请求尺寸并隔离负缓存。
+- **外部文件拖入目标**：可指定列表中显示的子文件夹（#16）。
+- **新建文件夹对话框默认名称选中**（#14）。
+- **Shell 选择后窗口焦点**（#12）。
+- **外部文件启动工作目录**（#11）(by @Reamd7)。`,
+  },
   "0.4.3": {
     date: "2026-12-13",
     en: `### Added
