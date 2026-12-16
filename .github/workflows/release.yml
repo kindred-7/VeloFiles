@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate release version matches nsh.json
         id: version
@@ -65,7 +65,7 @@ jobs:
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
         with:
-          version: 0.10.0
+          version: v0.10.0
 
       - name: Ensure Inno Setup 6 is available
         run: |
