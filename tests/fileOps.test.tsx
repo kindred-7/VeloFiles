@@ -825,6 +825,41 @@ for (const mode of ["Details", "List", "Small icons", "Columns view"]) {
   });
 }
 
+for (const action of ["F2", "context menu"]) {
+  test(`renames a non-first Details row via ${action}`, async () => {
+    const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "多文件-" + Date.now());
+    const names = ["Report clear.DC1.txt", "Report clear.DC2.txt", "Report clear.DC3.txt", "Report.A.txt"];
+    try {
+      for (const name of names) FileSystem.createFile(root, name);
+      const app = await open(APP_ENTRY, DESKTOP);
+      await app.waitFor("App.tsx");
+      await enterFolder(app, root);
+      const row = "label:" + names[1];
+      await app.waitFor(row);
+      if (action === "F2") {
+        await app.press(row);
+        await app.waitFor("1 selected");
+        await app.keyboard.press("f2");
+      } else {
+        await app.rightClick(row);
+        await app.waitFor("label:Rename");
+        await app.press("label:Rename >> nth=1");
+      }
+      await app.waitFor("id:inline-rename-input");
+      await app.wait(500);
+      expect(app.value("id:inline-rename-input")).toBe(names[1]);
+      await app.keyboard.press("mod+a");
+      await app.keyboard.press("backspace");
+      await app.type("id:inline-rename-input", "changed.txt");
+      await app.submit("id:inline-rename-input");
+      await app.waitFor("label:changed.txt");
+      expect(app.shows("label:" + names[0])).toBe(true);
+    } finally {
+      FileSystem.deleteEntries([root]);
+    }
+  });
+}
+
 test("external file drops return to the current folder over files and blank space", async () => {
   const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "drop-pane-" + Date.now());
   try {
