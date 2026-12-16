@@ -5,10 +5,28 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-16
+
+This release merges all upstream `shixiaozhong/VeloFiles` development since v0.4.3 (up to commit `39f9526`) and repoints the built-in updater to this fork's own releases.
 
 ### Added
-- **Video Poster Thumbnails in Grid & Details Views**: Grid view and the Details pane now show the same poster frame Windows Explorer does for video files (and for any other format an installed codec or thumbnail pack provides), extracted through the shell thumbnail provider with a bounded in-memory cache; files without a provider keep their file icon.
+- **Video Poster Thumbnails in Grid & Details Views**: Grid view and the Details pane now show the same poster frame Windows Explorer does for video files (and for any other format an installed codec or thumbnail pack provides), extracted through the shell thumbnail provider with a bounded in-memory cache; files without a provider keep their file icon (#17) (by @kingfree).
+- **Windows Clipboard Integration for File Operations**: Copied and cut files are now published to the Windows clipboard so they can be pasted into Explorer, the desktop, and other applications (#13).
+- **Resizable Details Name Column**: The `Name` column in Details view can now be dragged wider, with the header kept in horizontal sync (#15).
+- **Video Thumbnail Card Polish & Shell Hover Infotips**: Polished Grid-view video thumbnail cards and added Windows Shell hover infotips.
+- **`Ctrl+D` Move to Recycle Bin Shortcut**: `Ctrl+D` is now a default alias for Move to Recycle Bin.
+- **Silent Login Autostart Option**: Added a silent-in-tray option for Windows login autostart.
+
+### Changed
+- **Self-Hosted Update Channel**: Repointed the built-in auto-updater to this fork's GitHub Releases (`kindred-7/VeloFiles`) so builds from this fork update from their own release channel instead of upstream.
+
+### Fixed
+- **Video Preview Playback**: Unified Quick Look video playback controls, added smooth 60fps scrubbing, and removed the startup flash.
+- **Shell Thumbnail Request Sizing**: Fitted Windows Shell thumbnail request sizes and isolated the thumbnail negative cache.
+- **External File Drop Target**: Dropping external files can now target a subfolder shown in the list (#16).
+- **New Folder Dialog Default Name Selection**: The default name is now selected when creating a folder (#14).
+- **Window Focus After Shell Selection**: Restored window focus after Windows shell selection (#12).
+- **External Launch Working Directory**: External files and apps now launch in their parent working directory (#11) (by @Reamd7).
 
 ## [0.4.3] - 2026-12-13
 

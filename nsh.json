@@ -1,12 +1,12 @@
 {
   "name": "VeloFiles",
   "id": "io.github.shixiaozhong.velofiles",
-  "version": "0.4.3",
-  "build": 7,
+  "version": "0.5.0",
+  "build": 8,
   "icon": "assets/icon.png",
   "singleInstance": true,
   "updater": {
-    "github": "shixiaozhong/VeloFiles"
+    "github": "kindred-7/VeloFiles"
   },
   "theme": {
     "cssVars": {
