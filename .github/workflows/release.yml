@@ -86,7 +86,7 @@ jobs:
           nsh check
         continue-on-error: true
 
-      - name: Pin nsh-core to 0.9.0 in nshms packages (workaround: ">=0.7" drifts to 0.10)
+      - name: Pin nsh-core to 0.9.0 in nshms packages (workaround for >=0.7 drift to 0.10)
         shell: pwsh
         run: |
           Get-ChildItem "$env:USERPROFILE\.nsh\nshms" -Recurse -Filter Cargo.toml |
