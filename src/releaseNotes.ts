@@ -206,6 +206,13 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.3": {
+    date: "2026-12-16",
+    en: `### Added
+- **Click-to-Rename**: Clicking an already-selected file or folder enters inline rename; a double-click still opens it.`,
+    zh: `### Added
+- **点击已选项进入重命名**：再次点击已选中的文件或文件夹进入行内重命名，双击仍为打开。`,
+  },
   "0.5.2": {
     date: "2026-12-16",
     en: `### Added
