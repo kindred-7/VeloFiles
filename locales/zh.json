@@ -201,6 +201,7 @@
   "commandBar": {
     "fileActions": "文件操作",
     "new": "新建",
+    "newFolder": "文件夹",
     "newFolderEllipsis": "文件夹…",
     "newTextFileEllipsis": "文本文档…",
     "clipboard": "剪贴板",
@@ -311,6 +312,7 @@
     "extractToFolder": "解压到“%{name}\\”",
     "extractHere": "解压到当前位置",
     "extractToCustom": "解压到…",
+    "newFolder": "新建文件夹",
     "newFolderEllipsis": "新建文件夹…",
     "newTextFileEllipsis": "新建文本文档…",
     "analyzeFolderSpaceMenu": "分析文件夹空间 (DiskTree)",
@@ -1018,6 +1020,10 @@
     "hidden": {
       "title": "显示隐藏的项目",
       "desc": "显示以点开头的文件以及 Windows 系统隐藏文件和文件夹。"
+    },
+    "newFolderDialog": {
+      "title": "新建文件夹命名弹窗",
+      "desc": "关闭后将直接在当前目录新建文件夹并进入重命名状态。"
     },
     "fileTags": {
       "title": "彩色文件标签",

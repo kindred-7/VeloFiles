@@ -46,7 +46,8 @@ import {
   keyboardZone,
   launcherOpen,
   navigate,
-  openNewFolderDialog,
+  newFolderAction,
+  newFolderDialog,
   paneGlobalSearchMeta,
   paneGridColumnCount,
   paneGridSize,
@@ -1066,13 +1067,13 @@ export function FileListView(props: {
                                       description={t("fileList.emptyFolderDesc")}
                                       action={
                                         <Button
-                                          label={t("fileList.newFolderEllipsis")}
+                                          label={newFolderDialog() ? t("fileList.newFolderEllipsis") : t("fileList.newFolder")}
                                           icon="folder-plus"
                                           variant="outline"
                                           size="sm"
                                           onPress={() => {
                                             setActivePane(pane());
-                                            openNewFolderDialog();
+                                            newFolderAction();
                                           }}
                                         />
                                       }

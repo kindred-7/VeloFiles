@@ -46,7 +46,7 @@ import {
   openEntry,
   openExplorerWindow,
   openInTerminal,
-  openNewFolderDialog,
+  newFolderAction,
   openNewTab,
   openProperties,
   openRenameDialog,
@@ -297,7 +297,7 @@ export function bindExplorerWindowKeymaps(options: {
         if (quickSearchEnabled()) toggleLauncher();
       });
     }
-    bindAction("newFolder", () => openNewFolderDialog());
+    bindAction("newFolder", () => newFolderAction());
     bindAction("openSettings", () => openSettings());
     bindAction("openTerminal", () => openInTerminal());
     bindAction("dualPane", () => toggleDualPane());

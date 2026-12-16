@@ -5,6 +5,7 @@ import { folderTitleFromPath } from "../format";
 import { localizeNativeError, t } from "../i18n";
 import { isArchiveView } from "../archivePath";
 import { invalidateFolderSizesForPaths } from "./folderSizes";
+import { newFolderDialog } from "./prefs";
 import { migrateMovedTags } from "./tags";
 import {
   activePane,
@@ -26,6 +27,7 @@ import {
   endBackgroundTask,
   inlineRename,
   inlineRenameDraft,
+  openNewFolderDialog,
   setDialogState,
   setInlineRenameState,
   showNotice,
@@ -336,6 +338,47 @@ export function createFile(name: string): string | null {
   } catch (err) {
     return localizeNativeError(err instanceof Error ? err.message : String(err));
   }
+}
+
+export async function createFolderAndRename(): Promise<void> {
+  const pane = activePane();
+  const curPath = paneState(pane).path;
+  if (isNonDirectoryPath(curPath)) {
+    showNotice(t("actions.cannotCreateInView"), true);
+    return;
+  }
+  try {
+    const base = t("dialogs.newFolderDefault");
+    const taken = new Set(
+      (await FileSystem.listDir(curPath, true)).entries.map((e) => e.name.toLowerCase()),
+    );
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${base} (${n})`;
+    const created = FileSystem.createDir(curPath, name);
+    invalidateFolderSizesForPaths([created]);
+    batch(() => {
+      setDialogState(null);
+      updatePane(pane, (p) => ({
+        ...p,
+        selectedPaths: [created],
+        selectionAnchor: created,
+        selectionFocus: created,
+      }));
+      bumpRefreshTick();
+    });
+    const [entry] = await FileSystem.statEntries([created]);
+    if (entry) startInlineRename(entry, pane);
+  } catch (err) {
+    showNotice(localizeNativeError(err instanceof Error ? err.message : String(err)), true);
+  }
+}
+
+export function newFolderAction(): void {
+  if (newFolderDialog()) {
+    openNewFolderDialog();
+    return;
+  }
+  void createFolderAndRename();
 }
 
 export function renameEntry(

@@ -35,7 +35,8 @@ import {
   openExtractCurrentArchiveDialog,
   openExtractDialog,
   openNewFileDialog,
-  openNewFolderDialog,
+  newFolderAction,
+  newFolderDialog,
   openRenameDialog,
   paneIsGlobalSearch,
   parseArchiveViewPath,
@@ -116,10 +117,10 @@ export function CommandBar() {
             }
           >
             <MenuItem
-              label={t("commandBar.newFolderEllipsis")}
+              label={newFolderDialog() ? t("commandBar.newFolderEllipsis") : t("commandBar.newFolder")}
               icon="folder-plus"
               shortcut={shortcutLabel("newFolder")}
-              onSelect={openNewFolderDialog}
+              onSelect={newFolderAction}
             />
             <MenuItem
               label={t("commandBar.newTextFileEllipsis")}

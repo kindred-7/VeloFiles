@@ -75,6 +75,8 @@ export {
   commitInlineRename,
   createFile,
   createFolder,
+  createFolderAndRename,
+  newFolderAction,
   openBatchRenameDialog,
   openRenameDialog,
   redoLabel,

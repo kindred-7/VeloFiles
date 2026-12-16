@@ -7,6 +7,7 @@ import {
   clearPinnedShellVerbs,
   fileTagsEnabled,
   movePinnedShellVerb,
+  newFolderDialog,
   pinnedShellVerbs,
   quickAccessSyncing,
   quickAccessSyncStatus,
@@ -14,6 +15,7 @@ import {
   reorderPinnedShellVerb,
   setAutoCalculateFolderSizes,
   setFileTagsEnabled,
+  setNewFolderDialog,
   setRememberFolderView,
   showHidden,
   syncWindowsQuickAccessNow,
@@ -56,6 +58,22 @@ export function SettingsFilesSection(props: { showCard: ShowCardFn }) {
               checked={showHidden()}
               onChange={() => toggleShowHidden()}
               accessibilityLabel={t("settings.hidden.title")}
+              trackClass="w-10 rounded-full bg-muted p-0.5 checked:bg-primary"
+              thumbClass="size-4 rounded-full bg-card shadow-xs transition-transform checked:translate-x-5"
+            />
+          }
+        />
+      </If>
+
+      <If when={props.showCard("files", SETTINGS_KEYWORDS.newFolderDialog)}>
+        <SettingCard
+          title={t("settings.newFolderDialog.title")}
+          description={t("settings.newFolderDialog.desc")}
+          right={
+            <Switch
+              checked={newFolderDialog()}
+              onChange={({ checked }) => setNewFolderDialog(checked)}
+              accessibilityLabel={t("settings.newFolderDialog.title")}
               trackClass="w-10 rounded-full bg-muted p-0.5 checked:bg-primary"
               thumbClass="size-4 rounded-full bg-card shadow-xs transition-transform checked:translate-x-5"
             />

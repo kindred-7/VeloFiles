@@ -206,6 +206,7 @@ interface SavedPrefs {
   restoreTabsOnStartup?: boolean;
   autoDownloadUpdates?: boolean;
   fileTagsEnabled?: boolean;
+  newFolderDialog?: boolean;
   autoCalculateFolderSizes?: boolean;
   previewSpaceQuickLook?: boolean;
   previewMediaAutoPlay?: boolean;
@@ -371,6 +372,7 @@ let _launchAtLoginGen = 0;
 let _launchAtLoginRefreshPromise: Promise<boolean> | null = null;
 const _autoDownloadUpdates = signal(true);
 const _fileTagsEnabled = signal(true);
+const _newFolderDialog = signal(false);
 const _autoCalculateFolderSizes = signal(false);
 const _previewSpaceQuickLook = signal(true);
 const _previewMediaAutoPlay = signal(true);
@@ -602,6 +604,7 @@ function persistPrefs() {
     restoreTabsOnStartup: _restoreTabsOnStartup(),
     autoDownloadUpdates: _autoDownloadUpdates(),
     fileTagsEnabled: _fileTagsEnabled(),
+    newFolderDialog: _newFolderDialog(),
     autoCalculateFolderSizes: _autoCalculateFolderSizes(),
     previewSpaceQuickLook: _previewSpaceQuickLook(),
     previewMediaAutoPlay: _previewMediaAutoPlay(),
@@ -781,6 +784,9 @@ export const prefsHydrated: Promise<void> = Storage.getItem(PREFS_KEY)
       }
       if (typeof saved.autoDownloadUpdates === "boolean") {
         _autoDownloadUpdates.set(saved.autoDownloadUpdates);
+      }
+      if (typeof saved.newFolderDialog === "boolean") {
+        _newFolderDialog.set(saved.newFolderDialog);
       }
       if (typeof saved.fileTagsEnabled === "boolean") {
         _fileTagsEnabled.set(saved.fileTagsEnabled);
@@ -1051,6 +1057,7 @@ export function groupByForPath(path: string): GroupByKey {
 }
 export const showHidden = () => _showHidden();
 export const showFileExtensions = () => _showFileExtensions();
+export const newFolderDialog = () => _newFolderDialog();
 export const compactView = () => _compactView();
 export const iconStyle = () => _iconStyle();
 export const sidebarOpen = () => _sidebarOpen();
@@ -1421,6 +1428,11 @@ export function toggleShowHidden() {
 
 export function setShowFileExtensions(enabled: boolean) {
   _showFileExtensions.set(enabled);
+  persistPrefs();
+}
+
+export function setNewFolderDialog(enabled: boolean) {
+  _newFolderDialog.set(enabled);
   persistPrefs();
 }
 

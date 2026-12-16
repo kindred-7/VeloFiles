@@ -201,6 +201,7 @@
   "commandBar": {
     "fileActions": "File actions",
     "new": "New",
+    "newFolder": "Folder",
     "newFolderEllipsis": "Folder…",
     "newTextFileEllipsis": "Text file…",
     "clipboard": "Clipboard",
@@ -311,6 +312,7 @@
     "extractToFolder": "Extract to “%{name}\\”",
     "extractHere": "Extract here",
     "extractToCustom": "Extract to…",
+    "newFolder": "New folder",
     "newFolderEllipsis": "New folder…",
     "newTextFileEllipsis": "New text file…",
     "analyzeFolderSpaceMenu": "Analyze folder space (DiskTree)",
@@ -1018,6 +1020,10 @@
     "hidden": {
       "title": "Show hidden items",
       "desc": "Display dotfiles and hidden Windows system files and folders."
+    },
+    "newFolderDialog": {
+      "title": "New folder naming dialog",
+      "desc": "When off, a new folder is created directly in the current directory and enters rename mode."
     },
     "fileTags": {
       "title": "Colored file tags",

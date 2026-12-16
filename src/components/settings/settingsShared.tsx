@@ -77,6 +77,7 @@ export const SETTINGS_KEYWORDS = {
   icons: "file icons lucide windows system native 图标 系统",
   folderView: "remember view per folder global layout details grid columns icon size 按文件夹 记忆 视图 全局 分栏 图标 布局",
   hidden: "show hidden items dotfiles system folders 隐藏 文件 文件夹",
+  newFolderDialog: "new folder dialog inline rename create直接 新建 文件夹 弹窗 重命名 命名",
   fileTags: "file tags colored labels finder sidebar red blue 彩色 标签",
   folderSizes: "auto-calculate folder size calculate auto details column recursive 自动计算 文件夹 大小",
   quickAccess: "windows quick access sync pinned favorites 快速访问 同步 收藏夹",

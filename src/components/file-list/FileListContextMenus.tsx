@@ -41,7 +41,8 @@ import {
   openFolderProperties,
   openNewFileDialog,
   shortcutLabel,
-  openNewFolderDialog,
+  newFolderAction,
+  newFolderDialog,
   openNewTab,
   openProperties,
   openQuickLook,
@@ -548,12 +549,12 @@ export function FolderBlankContextMenuItems(props: { pane: PaneId; shell: ShellM
       <MenuSeparator />
       <MenuSub label={t("commandBar.new")} icon="plus">
         <MenuItem
-          label={t("fileList.newFolderEllipsis")}
+          label={newFolderDialog() ? t("fileList.newFolderEllipsis") : t("fileList.newFolder")}
           icon="folder-plus"
           shortcut={shortcutLabel("newFolder")}
           onSelect={() => {
             setActivePane(props.pane);
-            openNewFolderDialog();
+            newFolderAction();
           }}
         />
         <MenuItem
