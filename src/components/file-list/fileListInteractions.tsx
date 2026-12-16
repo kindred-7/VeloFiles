@@ -6,14 +6,17 @@ import type { FileEntry } from "explorer-fs";
 import { formatBytes, formatDate, kindLabel } from "../../format";
 import { t } from "../../i18n";
 import {
+  currentWindowId,
   fileTagsEnabled,
   importDroppedFiles,
   isArchiveView,
   isNonDirectoryPath,
   openEntry,
+  paneState,
   requestPaneFocus,
   selectOnly,
   selectRange,
+  startInlineRename,
   tagDef,
   tagsForPath,
   toggleSelect,
@@ -144,7 +147,41 @@ export function allocateDropSlotId(pane: PaneId, mode: "grid" | "list"): string 
   return `folder:${pane}:${mode}:${nextDropSlot++}`;
 }
 
+// Pending "click an already-selected entry again" rename, delayed past the double-press
+// window so a double-click still opens (Explorer's slow-second-click behavior).
+let pendingRenameTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Cancels a pending click-to-rename; every new press supersedes it. */
+export function cancelPendingRename() {
+  if (pendingRenameTimer !== null) {
+    clearTimeout(pendingRenameTimer);
+    pendingRenameTimer = null;
+  }
+}
+
+/**
+ * Schedules an inline rename when `entry` is pressed while it is already the sole selection:
+ * the rename starts after the double-press window, and only while `entry` is still the sole
+ * selection of the same folder in the same window.
+ */
+export function scheduleRenameOnSelectedClick(pane: PaneId, entry: FileEntry) {
+  cancelPendingRename();
+  const before = paneState(pane);
+  if (before.selectedPaths.length !== 1 || before.selectedPaths[0] !== entry.path) return;
+  const windowId = currentWindowId();
+  const pathAtPress = before.path;
+  pendingRenameTimer = setTimeout(() => {
+    pendingRenameTimer = null;
+    if (currentWindowId() !== windowId) return;
+    const cur = paneState(pane);
+    if (cur.path !== pathAtPress) return;
+    if (cur.selectedPaths.length !== 1 || cur.selectedPaths[0] !== entry.path) return;
+    startInlineRename(entry, pane);
+  }, 450);
+}
+
 export function handleItemPress(pane: PaneId, entry: FileEntry, e?: PressEvent) {
+  cancelPendingRename();
   const mods = e?.modifiers;
   const isCtrl = Boolean(mods?.control || mods?.platform);
   const isShift = Boolean(mods?.shift);
@@ -173,6 +210,7 @@ export function handleItemPress(pane: PaneId, entry: FileEntry, e?: PressEvent) 
     openEntry(entry, pane);
   } else {
     lastPress = { pane, path: entry.path, at: now };
+    scheduleRenameOnSelectedClick(pane, entry);
     selectOnly(entry.path, pane);
     requestPaneFocus();
   }

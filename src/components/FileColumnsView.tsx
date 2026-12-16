@@ -1,4 +1,8 @@
-import type { ExternalDrop } from "./file-list/fileListInteractions";
+import {
+  cancelPendingRename,
+  scheduleRenameOnSelectedClick,
+  type ExternalDrop,
+} from "./file-list/fileListInteractions";
 import type { ListRef, ScrollRef } from "nsh";
 import { cleanup, computed, effect, List, resource, Scroll, signal, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
@@ -214,15 +218,18 @@ function ActiveColumn(props: { pane: PaneId; label: string; externalDrop: Extern
 
   const handlePress = (entry: FileEntry) => {
     if (entry.isDir) {
+      cancelPendingRename();
       navigate(entry.path, props.pane);
       return;
     }
     const now = Date.now();
     if (lastColPress.path === entry.path && now - lastColPress.at < 420) {
+      cancelPendingRename();
       lastColPress = { path: "", at: 0 };
       openEntry(entry, props.pane);
     } else {
       lastColPress = { path: entry.path, at: now };
+      scheduleRenameOnSelectedClick(props.pane, entry);
       selectOnly(entry.path, props.pane);
     }
   };
