@@ -5,6 +5,17 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-16
+
+### Added
+- **Explorer-Style New Folder Creation & Naming Dialog Toggle**: Creating a folder (`Ctrl+Shift+N`, New menu) now makes it directly in the current directory and drops into inline rename, with automatic ` (2)` suffixes on name collisions; the new "New folder naming dialog" switch in Settings restores the classic dialog, and menu labels show `…` only when the dialog is enabled.
+
+### Changed
+- **Self-Scoped Links**: In-app GitHub links (About page, update notes), README badges and links now point to this repository; the README notes its upstream origin.
+
+### Fixed
+- **Half-Screen Snap Support**: Lowered the window minimum width from 820 to 720 so two windows can split the screen evenly under Win11 snap layouts on high-DPI displays.
+
 ## [0.5.0] - 2026-12-16
 
 This release merges all upstream `shixiaozhong/VeloFiles` development since v0.4.3 (up to commit `39f9526`) and repoints the built-in updater to this fork's own releases.
