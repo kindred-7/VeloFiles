@@ -44,36 +44,18 @@ jobs:
           path: |
             target/debug
             target/describe
-          key: ${{ runner.os }}-nsh-target-0.9.0-${{ hashFiles('nsh.json', 'nsh.lock', 'ext/**/Cargo.lock', 'ext/**/Cargo.toml') }}
+          key: ${{ runner.os }}-nsh-target-0.10.0-${{ hashFiles('nsh.json', 'nsh.lock', 'ext/**/Cargo.lock', 'ext/**/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-nsh-target-0.9.0-
+            ${{ runner.os }}-nsh-target-0.10.0-
 
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
         with:
-          version: 0.9.0
-
-      - name: Verify NSH CLI & Type-check (prefetch nshms packages)
-        run: |
-          nsh --version
-          nsh check
-        continue-on-error: true
-
-      - name: Pin nsh-core to 0.9.0 in nshms packages (workaround for >=0.7 drift to 0.10)
-        shell: pwsh
-        run: |
-          Get-ChildItem "$env:USERPROFILE\.nsh\nshms" -Recurse -Filter Cargo.toml |
-            ForEach-Object {
-              (Get-Content $_.FullName -Raw) -replace '">=0\.7"', '"=0.9.0"' |
-                Set-Content $_.FullName -NoNewline
-            }
-          Get-ChildItem "$env:USERPROFILE\.nsh\nshms" -Recurse -Filter Cargo.toml |
-            Select-String -Pattern 'nsh-core' -Context 0, 1 |
-            Out-String |
-            Write-Host
+          version: 0.10.0
 
       - name: Verify NSH CLI & Type-check
         run: |
+          nsh --version
           nsh check
 
       - name: Build bundle

@@ -116,7 +116,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 ### Prerequisites
 - **Windows 10 / 11 (x64)**
 - **Rust toolchain** (`rustup` / `cargo`, MSVC target)
-- **NSH CLI** (`nsh 0.9.0+`):
+- **NSH CLI** (`nsh 0.10.0+`):
   ```powershell
   irm https://nsh.dev/install.ps1 | iex
   ```

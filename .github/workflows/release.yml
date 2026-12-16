@@ -65,7 +65,7 @@ jobs:
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
         with:
-          version: 0.9.0
+          version: 0.10.0
 
       - name: Ensure Inno Setup 6 is available
         run: |
@@ -80,27 +80,9 @@ jobs:
             Write-Host "Using Inno Setup at $found"
           }
 
-      - name: Type-check before packaging (prefetch nshms packages)
-        run: |
-          nsh --version
-          nsh check
-        continue-on-error: true
-
-      - name: Pin nsh-core to 0.9.0 in nshms packages (workaround for >=0.7 drift to 0.10)
-        shell: pwsh
-        run: |
-          Get-ChildItem "$env:USERPROFILE\.nsh\nshms" -Recurse -Filter Cargo.toml |
-            ForEach-Object {
-              (Get-Content $_.FullName -Raw) -replace '">=0\.7"', '"=0.9.0"' |
-                Set-Content $_.FullName -NoNewline
-            }
-          Get-ChildItem "$env:USERPROFILE\.nsh\nshms" -Recurse -Filter Cargo.toml |
-            Select-String -Pattern 'nsh-core' -Context 0, 1 |
-            Out-String |
-            Write-Host
-
       - name: Type-check before packaging
         run: |
+          nsh --version
           nsh check
 
       - name: Fetch previous release archives for delta patches

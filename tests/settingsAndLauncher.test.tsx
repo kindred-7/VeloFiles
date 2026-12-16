@@ -276,7 +276,7 @@ test("Settings About exposes auto-download toggle, manual update check, Sidebar 
     },
     modules: {
       "nsh/updater": {
-        shellInfo: { version: "0.1.0", build: 1, nshVersion: "0.9.0", packages: false },
+        shellInfo: { version: "0.1.0", build: 1, nshVersion: "0.10.0", packages: false },
         checkForUpdate: {
           version: "0.2.0",
           notes: "### Added\n- **Sidebar Updater**: Inline download spinner and one-click restart.",
@@ -319,7 +319,7 @@ test("automatically opens What's New release notes modal once after upgrading fr
     ...DESKTOP,
     modules: {
       "nsh/updater": {
-        shellInfo: { version: "0.4.3", build: 7, nshVersion: "0.9.0", packages: false },
+        shellInfo: { version: "0.4.3", build: 7, nshVersion: "0.10.0", packages: false },
         checkForUpdate: null,
         downloadUpdate: null,
         installOnQuit: null,
@@ -501,7 +501,7 @@ test("passes AbortSignal to downloadUpdate, handles AbortError cleanly without e
     },
     modules: {
       "nsh/updater": {
-        shellInfo: { version: "0.4.3", build: 7, nshVersion: "0.9.0", packages: false },
+        shellInfo: { version: "0.4.3", build: 7, nshVersion: "0.10.0", packages: false },
         checkForUpdate: {
           version: "0.4.4",
           notes: "### Added\n- Cancelable updates",
