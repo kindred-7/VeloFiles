@@ -593,6 +593,40 @@ test("breadcrumb drops move folders and Ctrl-copy files to an ancestor", async (
   }
 });
 
+test("moves a folder into a sibling folder in a long details list", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "siblings-" + Date.now());
+  try {
+    const app = await open(APP_ENTRY, DESKTOP);
+    await app.waitFor("App.tsx");
+    for (const name of ["crank", "doc", "ec-box", "hyperframe", "lin_bus", "nsh", "nsh-dasi", "nsh-si"]) {
+      FileSystem.createDir(root, name);
+    }
+    for (let i = 0; i < 50; i++) FileSystem.createDir(root, "other-" + i);
+    const files = FileSystem.createDir(root, "previous");
+    for (let i = 0; i < 30; i++) FileSystem.createFile(files, "example-" + i + ".txt");
+    await enterFolder(app, files);
+    await app.waitFor("label:example-1.txt");
+    await enterFolder(app, root);
+    await app.waitFor("label:nsh-dasi");
+    const from = app.layout("label:doc")!;
+    const to = app.layout("label:nsh-dasi")!;
+    await app.dragAndHold("label:doc", {
+      x: to.x + 145 - (from.x + from.width / 2),
+      y: to.y + to.height / 2 - (from.y + from.height / 2),
+    });
+    await app.waitFor("Move to nsh-dasi");
+    await app.scroll("id:pane-left-list", 32);
+    await app.waitFor("Move to nsh-si");
+    await app.scroll("id:pane-left-list", -32);
+    await app.waitFor("Move to nsh-dasi");
+    await app.drop();
+    await app.waitFor("label:doc", { state: "gone" });
+    expect((await FileSystem.listDir(root + "\\nsh-dasi", true)).entries.map((e) => e.name)).toContain("doc");
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
 test("drags files into a subfolder (move & Ctrl-copy) and across tabs with Undo", async () => {
   const curDir = FileSystem.currentDir();
   const app = await open(APP_ENTRY, DESKTOP);

@@ -144,6 +144,16 @@ function clearRemeasureTimer() {
   }
 }
 
+// A virtual list can scroll without mounting new rows. Invalidate stale
+// hit boxes immediately, including when the pointer remains stationary.
+export function fileDragListScrolled() {
+  if (!activeFileDragWindowId || activeFileDragWindowId !== currentWindowId()) return;
+  measuredTargets = [];
+  _hoveredDropTarget.set(null);
+  ++measureGen;
+  scheduleDragRemeasure(activeFileDragWindowId);
+}
+
 function scheduleDragRemeasure(winId: string) {
   if (remeasureTimer !== null) return;
   remeasureTimer = setTimeout(() => {
@@ -321,6 +331,7 @@ async function captureDropMeasurements(gen: number, winId: string): Promise<void
   const jobs: Promise<void>[] = [];
 
   for (const target of targetsForWindow(winId).values()) {
+    // Reused rows can switch between files and folders after mounting.
     const destPath = target.getDestPath();
     if (!isSpecialDropKind(target.kind) && (!destPath || isNonDirectoryPath(destPath))) continue;
     const label = target.getLabel();
@@ -484,6 +495,11 @@ export function updateFileDrag(pageX: number, pageY: number, copyMode: boolean, 
 export function finishFileDrag(event?: GestureResponderEvent) {
   const cur = _activeFileDrag();
   let target = _hoveredDropTarget();
+  if (cur && remeasureTimer !== null) {
+    target = null;
+    pendingMeasure = captureDropMeasurements(++measureGen, cur.windowId);
+  }
+  const releaseGen = measureGen;
   const measureJob = pendingMeasure;
   // Ctrl can change while the pointer is stationary over its destination.
   const control = event?.modifiers?.control ?? cur?.control ?? false;
@@ -504,6 +520,7 @@ export function finishFileDrag(event?: GestureResponderEvent) {
   void (async () => {
     if (!target && measureJob) {
       await measureJob;
+      if (measureGen !== releaseGen) return;
       target = hitTestTarget(cur.x, cur.y, cur);
     }
     measuredTargets = [];

@@ -67,6 +67,7 @@ import {
   propertiesEntry,
   quickLookEntry,
   refresh,
+  fileDragListScrolled,
   registerDropTarget,
   removeFavorite,
   requestGitStatusForDir,
@@ -447,6 +448,7 @@ export function FileListView(props: {
   };
 
   const recordScrollOffset = (mode: "details" | "list" | "grid", offset: number) => {
+    fileDragListScrolled();
     if (mode === "grid") {
       gridScrollTop = offset;
     } else if (mode === "list") {

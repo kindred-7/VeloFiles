@@ -326,13 +326,9 @@ export function FileGridList(props: {
                 >
                   <Each of={items()} key={(e) => e.path}>
                     {(entry) => {
-                      const canAcceptDrop = () => entry().isDir && !isArchiveView(entry().path);
-                      let dropSlotId: string | null = null;
-                      cleanup(() => {
-                        if (dropSlotId) unregisterDropTarget(dropSlotId);
-                      });
-                      const dropHovered = () =>
-                        dropSlotId !== null && isDropTargetHovered(dropSlotId);
+                      const dropSlotId = allocateDropSlotId(pane(), "grid");
+                      cleanup(() => unregisterDropTarget(dropSlotId));
+                      const dropHovered = () => isDropTargetHovered(dropSlotId);
                       const dragged = () => isPathBeingDragged(entry().path);
                       const renaming = () => isInlineRenaming(pane(), entry().path);
                       return (
@@ -360,10 +356,6 @@ export function FileGridList(props: {
                                 onContextMenu={onContextMenu}
                                 tooltip={!renaming() ? <FileEntryTooltip entry={entry()} /> : undefined}
                                 ref={(r) => {
-                                  if (!canAcceptDrop()) return;
-                                  if (!dropSlotId) {
-                                    dropSlotId = allocateDropSlotId(pane(), "grid");
-                                  }
                                   registerDropTarget({
                                     id: dropSlotId,
                                     kind: "folder",

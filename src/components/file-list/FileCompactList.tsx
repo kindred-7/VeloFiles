@@ -74,13 +74,9 @@ function CompactListItem(props: CompactListItemProps) {
   const pane = () => props.pane;
   const entry = () => props.entry;
   const state = () => paneState(pane());
-  let dropSlotId = "";
-  cleanup(() => {
-    if (dropSlotId) unregisterDropTarget(dropSlotId);
-  });
-
-  const canAcceptDrop = () => Boolean(props.entryDropDest(entry()));
-  const dropHovered = () => Boolean(dropSlotId && isDropTargetHovered(dropSlotId));
+  const dropSlotId = allocateDropSlotId(pane(), "list");
+  cleanup(() => unregisterDropTarget(dropSlotId));
+  const dropHovered = () => isDropTargetHovered(dropSlotId);
   const dragged = () => isPathBeingDragged(entry().path);
   const renaming = () => isInlineRenaming(pane(), entry().path);
 
@@ -113,10 +109,6 @@ function CompactListItem(props: CompactListItemProps) {
             onContextMenu={onContextMenu}
             tooltip={!renaming() ? <FileEntryTooltip entry={entry()} /> : undefined}
             ref={(r) => {
-              if (!canAcceptDrop()) return;
-              if (!dropSlotId) {
-                dropSlotId = allocateDropSlotId(pane(), "list");
-              }
               registerDropTarget({
                 id: dropSlotId,
                 kind: "folder",

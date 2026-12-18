@@ -9,6 +9,7 @@ import {
   clearSelection,
   compactView,
   dualPaneEnabled,
+  fileDragListScrolled,
   finishFileDrag,
   folderSizeFor,
   isArchiveView,
@@ -112,6 +113,7 @@ export function FileDetailsList(props: {
   return (
     <Scroll
       horizontal
+      onScroll={fileDragListScrolled}
       testID={`pane-${pane()}-details-scroll`}
       class="flex-1 min-w-0"
       contentClass="flex-col min-w-full h-full"
@@ -232,13 +234,9 @@ export function FileDetailsList(props: {
                 }
               >
                 {(entry) => {
-                  const canAcceptDrop = () => entry().isDir && !isArchiveView(entry().path);
-                  let dropSlotId: string | null = null;
-                  cleanup(() => {
-                    if (dropSlotId) unregisterDropTarget(dropSlotId);
-                  });
-                  const dropHovered = () =>
-                    dropSlotId !== null && isDropTargetHovered(dropSlotId);
+                  const dropSlotId = allocateDropSlotId(pane(), "list");
+                  cleanup(() => unregisterDropTarget(dropSlotId));
+                  const dropHovered = () => isDropTargetHovered(dropSlotId);
                   const dragged = () => isPathBeingDragged(entry().path);
                   const renaming = () => isInlineRenaming(pane(), entry().path);
                   return (
@@ -272,10 +270,6 @@ export function FileDetailsList(props: {
                             onFileDrop={(e) => props.externalDrop.drop(e.uris, entry(), e.mimeTypes)}
                             onContextMenu={onContextMenu}
                             ref={(r) => {
-                              if (!canAcceptDrop()) return;
-                              if (!dropSlotId) {
-                                dropSlotId = allocateDropSlotId(pane(), "list");
-                              }
                               registerDropTarget({
                                 id: dropSlotId,
                                 kind: "folder",
