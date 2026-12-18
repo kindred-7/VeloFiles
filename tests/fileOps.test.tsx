@@ -4,6 +4,7 @@ import { FileSystem } from "explorer-fs";
 import { renameSelectionEnd } from "../src/components/InlineRenameInput";
 import { formatBytes, pathToFileUrl } from "../src/format";
 import { createExternalDrop } from "../src/components/file-list/fileListInteractions";
+import { externalDropMode, internalDropMode } from "../src/store/dropMode";
 import { APP_ENTRY, DESKTOP, enterFolder } from "./testHelpers";
 
 // Keep file-operation tests off the developer's real Windows clipboard.
@@ -483,6 +484,110 @@ test("batch renames multiple selected files with F2, live preview, and Ctrl+Z / 
     await app.waitFor("id:batch-rename-dialog", { state: "gone" });
     await app.waitFor("label:Trip_01.txt");
     await app.waitFor("label:Trip_03.txt");
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+test("drop modes respect volume boundaries, explicit modifiers and native move negotiation", () => {
+  const src = ["C:\\source\\a", "c:/source/b"];
+  expect(internalDropMode(src, "C:\\target", false, false)).toBe("move");
+  expect(internalDropMode(src, "D:\\target", false, false)).toBe("copy");
+  expect(internalDropMode(src, "D:\\target", false, true)).toBe("move");
+  expect(internalDropMode(src, "C:\\target", true, false)).toBe("copy");
+  expect(internalDropMode(src, "C:\\target", true, true)).toBe(null);
+  expect(internalDropMode([...src, "D:\\b"], "C:\\", false, false)).toBe("copy");
+  const share = ["\\\\server\\share\\folder"];
+  expect(internalDropMode(share, "\\\\SERVER\\share", false, false)).toBe("move");
+  expect(internalDropMode(share, "\\\\server\\other", false, false)).toBe("copy");
+  expect(externalDropMode()).toBe("copy");
+  expect(externalDropMode(["text/plain"])).toBe("copy");
+  expect(externalDropMode(["application/x-velofiles-move"])).toBe("move");
+});
+
+test("external drops copy into breadcrumbs and directory tabs without changing the active path", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "external-crumb-" + Date.now());
+  try {
+    const parent = FileSystem.createDir(root, "DropParent");
+    const current = FileSystem.createDir(parent, "DropCurrent");
+    const sibling = FileSystem.createDir(root, "DropSibling");
+    FileSystem.createFile(current, "visible.txt");
+    const first = FileSystem.createFile(root, "crumb.txt");
+    const second = FileSystem.createFile(root, "tab.txt");
+    const app = await open(APP_ENTRY, DESKTOP);
+    await app.waitFor("App.tsx");
+    await enterFolder(app, sibling);
+    await app.waitFor("This folder is empty");
+    await app.press("label:New tab");
+    await app.waitFor("Recent locations");
+    await enterFolder(app, current);
+    await app.waitFor("label:visible.txt");
+    await app.dropFiles("label:Navigate to DropParent", [pathToFileUrl(first)]);
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Copied 1 item to DropParent")));
+    await app.dropFiles("role:tab[DropSibling]", [pathToFileUrl(second)]);
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Copied 1 item to DropSibling")));
+    const names = async (dir: string) =>
+      (await FileSystem.listDir(dir, true)).entries.map((e) => e.name);
+    expect(await names(parent)).toContain("crumb.txt");
+    expect(await names(sibling)).toContain("tab.txt");
+    expect(await names(root)).toContain("crumb.txt");
+    expect(await names(root)).toContain("tab.txt");
+    expect(app.shows("label:visible.txt")).toBe(true);
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+test("breadcrumb drops move folders and Ctrl-copy files to an ancestor", async () => {
+  const app = await open(APP_ENTRY, DESKTOP);
+  await app.waitFor("App.tsx");
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "crumb-" + Date.now());
+  try {
+    const parent = FileSystem.createDir(root, "DMCM");
+    const current = FileSystem.createDir(parent, "P1DC4");
+    const folder = FileSystem.createDir(current, "P310C");
+    FileSystem.createFile(folder, "nested.txt");
+    FileSystem.createFile(current, "report.txt");
+    await enterFolder(app, current);
+    await app.waitFor("label:P310C");
+    const dragToParent = async (name: string) => {
+      const from = app.layout("label:" + name)!;
+      const to = app.layout("label:Navigate to DMCM")!;
+      await app.dragAndHold("label:" + name, {
+        x: to.x + to.width / 2 - (from.x + from.width / 2),
+        y: to.y + to.height / 2 - (from.y + from.height / 2),
+      });
+    };
+    const names = async (dir: string) =>
+      (await FileSystem.listDir(dir, true)).entries.map((e) => e.name);
+    await dragToParent("P310C");
+    await app.waitFor("Move to DMCM");
+    await app.drop();
+    await app.waitFor("label:P310C", { state: "gone" });
+    expect(await names(parent + "\\P310C")).toContain("nested.txt");
+    await app.keyboard.down("ctrl");
+    await dragToParent("report.txt");
+    await app.waitFor("Copy to DMCM");
+    await app.drop();
+    await app.keyboard.up("ctrl");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Copied 1 item to DMCM")));
+    expect(await names(parent)).toContain("report.txt");
+    expect(await names(current)).toEqual(["report.txt"]);
+
+    // Pressing Ctrl after reaching the target still copies on release.
+    FileSystem.createFile(current, "late.txt");
+    await app.keyboard.press("f5");
+    await app.waitFor("label:late.txt");
+    await dragToParent("late.txt");
+    await app.waitFor("Move to DMCM");
+    await app.keyboard.down("ctrl");
+    await app.drop();
+    await app.keyboard.up("ctrl");
+    for (let i = 0; i < 50 && !(await names(parent)).includes("late.txt"); i++) {
+      await app.wait(40);
+    }
+    expect(await names(parent)).toContain("late.txt");
+    expect(await names(current)).toContain("late.txt");
   } finally {
     FileSystem.deleteEntries([root]);
   }

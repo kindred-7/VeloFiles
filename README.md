@@ -59,7 +59,7 @@ English · [简体中文](README.zh-CN.md)
 
 ### 🛡️ Resilient File Ops & Windows Integration
 - **Concurrent Transfers (Pause/Resume) & Safe Delete**: Asynchronous chunked copy/move queue with **Pause/Resume** & cancel, non-blocking permanent delete / Recycle Bin progress banners with large-item silent-deletion guard, atomic backup-swap conflict resolution (`Overwrite` / `Skip` / `Keep both` + `Apply to all`), and full `Ctrl+Z` / `Ctrl+Y` Undo/Redo stack.
-- **Drag-and-Drop & Batch Rename**: Drag files into subfolders, across tabs, Dual Panes, File Shelf, Sidebar Favorites/Tags/drives, or the Top Tab Bar (`Ctrl`-drag to copy, drag Sidebar shortcuts out like folders, drag out of archives to extract). Press `F2` on 2+ items for two-phase Batch Rename (Find/Replace, Prefix/Suffix, Numbering, Case/Extension) with live collision preview.
+- **Drag-and-Drop & Batch Rename**: Drag files and folders onto address bar breadcrumbs, into subfolders, across tabs, Dual Panes, File Shelf, Sidebar Favorites/Tags/drives, or the Top Tab Bar (drag Sidebar shortcuts out like folders, drag out of archives to extract). Within a window, same-drive drops move and cross-drive drops copy. Drops from other windows default to copy. Hold `Ctrl` to copy or `Shift` to move. `Ctrl+Shift` is reserved for shortcuts. Press `F2` on 2+ items for two-phase Batch Rename (Find/Replace, Prefix/Suffix, Numbering, Case/Extension) with live collision preview.
 - **Native Windows Touchpoints**: In-app Recycle Bin (`trash://`), Finder-style colored file tags (`tag:`) preserved across moves/undos, live drive capacity refresh, one-click Windows Quick Access import, native STA COM shell icons & `Open with…`, Windows Terminal (`` Ctrl+` ``) / VS Code actions, built-in whole-app updates (**Settings → About** + Sidebar update controls, auto-download, What's New dialog & stale index service prompt), English & Simplified Chinese (`en` / `zh-CN`), Windows Mica / Mica Alt backdrop, 4 theme presets, and 6 accent colors.
 
 ---
@@ -129,6 +129,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 cargo build --release --manifest-path ext/quick-search/Cargo.toml --bin VeloFilesIndexService
 
 # 2. Type-check Rust crates and TSX
+pwsh -File scripts/prepare-nsh-windows.ps1
 nsh check
 
 # 3. Bundle the desktop application

@@ -114,6 +114,7 @@ mod imp {
     const FOLDER_CMD_KEY: &str = r"Software\Classes\Folder\shell\open\command";
     const FOLDER_EXPLORE_CMD_KEY: &str = r"Software\Classes\Folder\shell\explore\command";
     const DIRECTORY_CMD_KEY: &str = r"Software\Classes\Directory\shell\open\command";
+    const DRIVE_CMD_KEY: &str = r"Software\Classes\Drive\shell\open\command";
     const WIN_E_CMD_KEY: &str =
         r"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -298,6 +299,9 @@ mod imp {
             write_command_key(FOLDER_CMD_KEY, &cmd)?;
             write_command_key(FOLDER_EXPLORE_CMD_KEY, &cmd)?;
             write_command_key(DIRECTORY_CMD_KEY, &cmd)?;
+            // A drive root ends in a backslash, which would escape the closing
+            // quote in a quoted "%1". Drive letters contain no whitespace.
+            write_command_key(DRIVE_CMD_KEY, &format!("\"{exe_path}\" %1"))?;
             notify_shell_assoc_changed();
             Ok(true)
         } else {
@@ -308,6 +312,10 @@ mod imp {
             delete_key_if_exists(r"Software\Classes\Folder\shell");
             delete_key_if_exists(r"Software\Classes\Folder");
 
+            if command_matches_exe(read_default_reg_sz(DRIVE_CMD_KEY), &exe_path) {
+                delete_key_if_exists(DRIVE_CMD_KEY);
+                delete_key_if_exists(r"Software\Classes\Drive\shell\open");
+            }
             delete_key_if_exists(DIRECTORY_CMD_KEY);
             delete_key_if_exists(r"Software\Classes\Directory\shell\open");
             delete_key_if_exists(r"Software\Classes\Directory\shell");

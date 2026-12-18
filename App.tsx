@@ -50,6 +50,7 @@ import {
   cancelInlineRename,
   cancelUpdateDownload,
   cleanupWindowDragRefs,
+  fileDragCursor,
   cleanupWindowShelf,
   cleanupWindowSidebar,
   closeLauncher,
@@ -157,6 +158,7 @@ function App(props: { windowId: string; onCloseWindow: () => void }) {
       testID={`explorer-window-${props.windowId}`}
       onTouchStartCapture={() => setFocusedWindowId(props.windowId)}
       onMouseUp={handleWindowMouseUp}
+      style={{ cursor: fileDragCursor() }}
       class={hasBackdrop() ? "relative flex-1 bg-background/65" : "relative flex-1 bg-background"}
     >
       <If when={canNavigateFileList()}>

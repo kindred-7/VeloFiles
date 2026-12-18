@@ -34,6 +34,7 @@ import {
 } from "./actionsCore";
 import { historyRecord, pushUndo } from "./actionsHistory";
 import { extractSelectedArchiveItems } from "./actionsArchive";
+import { externalDropMode } from "./dropMode";
 import { isRecentExternalDragPath } from "./dragDrop";
 
 const TRANSFER_POLL_MS = 40;
@@ -369,8 +370,8 @@ export function dropEntriesToFolder(
   }
 }
 
-/** Copies externally dragged local files (`onFileDrop` URIs) into `destDir`. */
-export function importDroppedFiles(uris: readonly string[], destDir: string) {
+/** External drops default to copy unless the native target negotiated Shift-move. */
+export function importDroppedFiles(uris: readonly string[], destDir: string, types?: readonly string[]) {
   if (!destDir || isNonDirectoryPath(destDir)) return;
   const destKey = normalizeDirKey(destDir);
   const paths = fileUrlsToPaths(uris).filter((p) => {
@@ -382,5 +383,5 @@ export function importDroppedFiles(uris: readonly string[], destDir: string) {
     }
     return true;
   });
-  void transferEntries("copy", paths, destDir);
+  void transferEntries(externalDropMode(types), paths, destDir);
 }

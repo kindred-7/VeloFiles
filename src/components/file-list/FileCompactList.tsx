@@ -108,7 +108,8 @@ function CompactListItem(props: CompactListItemProps) {
           <View
             onFileDragEnter={() => props.externalDrop.enter(entry())}
             onFileDragLeave={props.externalDrop.leave}
-            onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
+            testID="vf-drop-entry"
+            onFileDrop={(e) => props.externalDrop.drop(e.uris, entry(), e.mimeTypes)}
             onContextMenu={onContextMenu}
             tooltip={!renaming() ? <FileEntryTooltip entry={entry()} /> : undefined}
             ref={(r) => {
@@ -151,7 +152,7 @@ function CompactListItem(props: CompactListItemProps) {
               return true;
             }}
             onResponderMove={(e) =>
-              updateFileDrag(e.pageX, e.pageY, Boolean(e.modifiers.control))
+              updateFileDrag(e.pageX, e.pageY, Boolean(e.modifiers.control), e.modifiers.shift)
             }
             onResponderRelease={finishFileDrag}
             onResponderTerminate={cancelFileDrag}

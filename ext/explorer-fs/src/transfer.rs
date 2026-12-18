@@ -452,7 +452,35 @@ fn move_path_chunked(
         abort,
         allow_parallel,
     )?;
-    remove_path_impl(src).map_err(TransferStop::Error)
+    // Cancellation and new source entries must not turn a completed copy
+    // into an unconditional recursive deletion. Only remove copied items.
+    wait_if_paused(pause, cancel, abort)?;
+    remove_copied_source(src, dst).map_err(|e| {
+        TransferStop::Error(format!(
+            "Copied to “{}”, but could not finish removing “{}”: {e}",
+            dst.display(), src.display()
+        ))
+    })
+}
+
+fn remove_copied_source(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let source = fs::symlink_metadata(src)?;
+    let copied = fs::symlink_metadata(dst)?;
+    if source.is_symlink() || copied.is_symlink() || source.file_type() != copied.file_type() {
+        return Err(std::io::Error::other("Source or destination type changed"));
+    }
+    if source.is_dir() {
+        for child in fs::read_dir(src)? {
+            let child = child?;
+            remove_copied_source(&child.path(), &dst.join(child.file_name()))?;
+        }
+        // Fails safely if another item appeared during cleanup.
+        fs::remove_dir(src)
+    } else if source.is_file() && source.len() == copied.len() {
+        fs::remove_file(src)
+    } else {
+        Err(std::io::Error::other("Missing or incomplete destination"))
+    }
 }
 
 fn execute_planned_target(
@@ -531,8 +559,17 @@ fn execute_planned_target(
             Ok(())
         }
         Err(stop) => {
-            let _ = remove_path_impl(dst);
-            let _ = fs::rename(&backup, dst);
+            // Copy failures clean their partial target. If source cleanup
+            // failed after copying, the new target may hold the only copy.
+            if dst.exists() {
+                return Err(TransferStop::Error(format!(
+                    "Transfer incomplete. Kept “{}” and the original at “{}”.",
+                    dst.display(), backup.display()
+                )));
+            }
+            fs::rename(&backup, dst).map_err(|e| TransferStop::Error(format!(
+                "Could not restore “{}” from “{}”: {e}", dst.display(), backup.display()
+            )))?;
             Err(stop)
         }
     }

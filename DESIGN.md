@@ -43,6 +43,7 @@ All presentation colors resolve from semantic tokens in light and dark appearanc
 | Sidebar update pill & download spinner | `animate-spin` loop while downloading; `MOTION_CLASSES.buttonPress` (`active:scale-[0.97]`) on action pill | `motion-reduce:animate-none` / `motion-reduce:active:scale-100` |
 | File Shelf dock show / hide & drop highlight | `LayoutAnimation` (`200ms`) on open/close; `transition-colors duration-120` drop-target highlight | Instant (skip `LayoutAnimation` when `reduceMotion()`) |
 | Transfer pause / resume banner state | Semantic `warning` progress bar & icon swap with instant pause/resume button feedback | Instant |
+| Breadcrumb file drop | Valid path pill uses the primary wash and the existing move/copy ghost. Clear on leave, cancellation or drop. | Existing hover wash |
 | Tab drag-to-detach ghost | Floating `FileDragGhost` badge & icon swap (`external-link`) when dragged away from the tab bar | Instant |
 | Release Notes ("What's New") modal | `Dialog` `animation="fade"` | Instant |
 | DiskTree mode switcher (`Analyzer` / `Duplicates` / `Health`) & filter pills | Surface/border color transition (`MOTION_CLASSES.hoverWash`, `duration-120`); view swaps cleanly without per-row list enter flicker | Instant |

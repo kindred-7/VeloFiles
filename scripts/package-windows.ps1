@@ -58,6 +58,7 @@ function Resolve-IsccExecutable([string]$ExplicitPath) {
 
 Push-Location $repoRoot
 try {
+  & "$PSScriptRoot/prepare-nsh-windows.ps1"
   if (-not $SkipServiceBuild) {
     Write-Host "[1/5] Building VeloFilesIndexService (release)..."
     & cargo build --release --manifest-path "ext\quick-search\Cargo.toml" --bin "VeloFilesIndexService"

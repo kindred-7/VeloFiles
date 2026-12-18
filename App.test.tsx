@@ -507,6 +507,7 @@ test("re-launching while hidden in system tray restores one window instead of op
 });
 
 test("parses Explorer /select CLI arguments and selects target file on cold start", async () => {
+  expect(parseLaunchTarget(['D:"'], "F:\\work")).toEqual({ path: "D:\\", select: false });
   expect(parseLaunchTarget(['/select,"C:\\Users\\me\\file.txt"'], "F:\\work")).toEqual({
     path: "C:\\Users\\me\\file.txt",
     select: true,

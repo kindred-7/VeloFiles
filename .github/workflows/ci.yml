@@ -56,6 +56,7 @@ jobs:
       - name: Verify NSH CLI & Type-check
         run: |
           nsh --version
+          & scripts/prepare-nsh-windows.ps1
           nsh check
 
       - name: Build bundle

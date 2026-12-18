@@ -900,7 +900,7 @@ mod tests {
         let _ = FileSystem::take_dir_changes();
         FileSystem::set_watched_dirs(vec![dir_str.clone()]);
 
-        // Give the watcher thread a brief moment to arm ReadDirectoryChangesW.
+        // Give the watcher thread a brief moment to record the initial snapshot.
         std::thread::sleep(std::time::Duration::from_millis(40));
 
         let probe = dir.join("live_probe.txt");
@@ -915,11 +915,55 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        assert!(detected, "expected ReadDirectoryChangesW to detect file creation");
+        assert!(detected, "expected directory monitor to detect file creation");
+
+        // Moving a parent must also work while the child is still being watched.
+        let child = dir.join("BECM").join("P1E82");
+        fs::create_dir_all(&child).unwrap();
+        FileSystem::set_watched_dirs(vec![child.to_string_lossy().into_owned()]);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let moved = dir.with_extension("moved");
+        fs::rename(&dir, &moved).expect("active watcher blocked parent rename");
+        fs::rename(&moved, &dir).unwrap();
 
         // Stopping watchers must release the directory handle immediately so removal succeeds.
         FileSystem::stop_all_watchers();
         fs::remove_dir_all(&dir).expect("watched directory handle should be released on stop");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn transfer_move_across_volumes_preserves_nested_content() {
+        let Some(other) = std::env::var_os("VELOFILES_TEST_OTHER_VOLUME") else { return };
+        let root = make_temp_dir("cross_volume");
+        let dest = PathBuf::from(other).join(root.file_name().unwrap());
+        assert_ne!(root.components().next(), dest.components().next());
+        fs::create_dir(&dest).unwrap();
+        let source = root.join("nested");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("test.txt"), b"before").unwrap();
+        let item = TransferPlanItem {
+            source: source.to_string_lossy().into_owned(),
+            policy: ConflictPolicy::KeepBoth,
+        };
+        let id = FileSystem::start_transfer_job(
+            vec![item], dest.to_string_lossy().into_owned(), TransferKind::Move,
+        ).unwrap();
+        let started = std::time::Instant::now();
+        loop {
+            let snap = FileSystem::poll_transfer_job(id).unwrap();
+            if snap.state != TransferJobState::Running {
+                FileSystem::release_transfer_job(id);
+                assert_eq!(snap.state, TransferJobState::Done, "{:?}", snap.error);
+                break;
+            }
+            assert!(started.elapsed().as_secs() < 15);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!source.exists());
+        assert_eq!(fs::read(dest.join("nested/test.txt")).unwrap(), b"before");
+        fs::remove_dir_all(dest).unwrap();
+        fs::remove_dir(root).unwrap();
     }
 
     #[test]

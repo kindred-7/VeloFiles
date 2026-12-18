@@ -1,5 +1,5 @@
 // Drag-and-drop reorder controller shared between Sidebar Quick Access Grid and Favorites.
-import type { ViewRef } from "nsh";
+import type { GestureResponderEvent, ViewRef } from "nsh";
 import { signal } from "nsh";
 import { folderTitleFromPath } from "../../format";
 import { localizedQuickAccessLabel } from "../../i18n";
@@ -42,8 +42,8 @@ export interface SidebarShortcutDragController {
     pageY: number,
     copyMode?: boolean,
   ) => void;
-  updateDrag: (pageX: number, pageY: number, copyMode?: boolean) => void;
-  finishDrag: () => void;
+  updateDrag: (pageX: number, pageY: number, copyMode?: boolean, shift?: boolean) => void;
+  finishDrag: (event?: GestureResponderEvent) => void;
   cancelDrag: () => void;
   isDraggingItem: (zone: ShortcutZone, path: string) => boolean;
   isDropSlot: (zone: ShortcutZone, index: number) => boolean;
@@ -217,11 +217,11 @@ export function createSidebarShortcutDragController(options: {
     }, 0);
   };
 
-  const updateDrag = (pageX: number, pageY: number, copyMode = false) => {
+  const updateDrag = (pageX: number, pageY: number, copyMode = false, shift = false) => {
     const cur = dragState();
     if (!cur) return;
     dragState.set({ ...cur, x: pageX, y: pageY });
-    updateFileDrag(pageX, pageY, copyMode);
+    updateFileDrag(pageX, pageY, copyMode, shift);
     const hoveredKind = hoveredDropTarget()?.kind;
     if (hoveredKind === "tag" || hoveredKind === "tags-tab") {
       dropTarget.set(null);
@@ -230,7 +230,7 @@ export function createSidebarShortcutDragController(options: {
     }
   };
 
-  const finishDrag = () => {
+  const finishDrag = (event?: GestureResponderEvent) => {
     const cur = dragState();
     const sidebarTarget = dropTarget();
     const globalTarget = hoveredDropTarget();
@@ -243,7 +243,7 @@ export function createSidebarShortcutDragController(options: {
       globalTarget.kind !== "sidebar" &&
       globalTarget.kind !== "tags-tab"
     ) {
-      finishFileDrag();
+      finishFileDrag(event);
       return;
     }
     if (cur && sidebarTarget) {
@@ -251,7 +251,7 @@ export function createSidebarShortcutDragController(options: {
       moveSidebarShortcut(cur.zone, cur.item.path, sidebarTarget.zone, sidebarTarget.index);
       return;
     }
-    finishFileDrag();
+    finishFileDrag(event);
   };
 
   const cancelDrag = () => {

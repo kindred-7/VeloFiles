@@ -95,7 +95,7 @@ export function SidebarQuickGrid(props: {
                           return true;
                         }}
                         onResponderMove={(e) =>
-                          props.drag.updateDrag(e.pageX, e.pageY, Boolean(e.modifiers?.control))
+                          props.drag.updateDrag(e.pageX, e.pageY, Boolean(e.modifiers?.control), e.modifiers.shift)
                         }
                         onResponderRelease={props.drag.finishDrag}
                         onResponderTerminate={props.drag.cancelDrag}
@@ -103,9 +103,10 @@ export function SidebarQuickGrid(props: {
                         onFileDragLeave={() => {
                           if (extDropFolder() === cell().item.path) extDropFolder.set(null);
                         }}
+                        testID="vf-drop-sidebar"
                         onFileDrop={(e) => {
                           extDropFolder.set(null);
-                          importDroppedFiles(e.uris, cell().item.path);
+                          importDroppedFiles(e.uris, cell().item.path, e.mimeTypes);
                         }}
                         class={`flex-1 min-w-0 rounded-(--radius) ${
                           dragging() ? "opacity-40" : ""

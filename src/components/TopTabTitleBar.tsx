@@ -18,6 +18,7 @@ import {
   duplicateTab,
   finishTabDrag,
   HOME_VIEW_PATH,
+  importDroppedFiles,
   isArchiveView,
   isCrossWindowTabDropHovered,
   isDiskTreeView,
@@ -344,13 +345,14 @@ export function TopTabTitleBar(props: { onCloseLastTab?: () => void }) {
                 const onLinux = () => isLinuxView(activePath());
                 const onDiskTree = () => isDiskTreeView(activePath());
                 const onArchive = () => isArchiveView(activePath());
+                const externalDrop = signal(false);
                 const dropId = `tab:${tab().id}`;
                 cleanup(() => {
                   unregisterDropTarget(dropId);
                   unregisterTabElement(tab().id);
                 });
                 const dropHovered = () =>
-                  isDropTargetHovered(dropId) || isTabSplitDropHovered(tab().id);
+                  externalDrop() || isDropTargetHovered(dropId) || isTabSplitDropHovered(tab().id);
                 const reorderSide = () => tabReorderIndicator(tab().id);
                 const draggingTab = () => isTabBeingDragged(tab().id);
                 const canDragTab = () => tabs().length > 1 || openWindowCount() > 1;
@@ -417,6 +419,17 @@ export function TopTabTitleBar(props: { onCloseLastTab?: () => void }) {
                                 isNonDirectoryPath(activePath()) ? "" : activePath(),
                               getLabel: () => title(),
                             });
+                          }}
+                          testID={isNonDirectoryPath(activePath()) ? undefined : "vf-drop-tab"}
+                          onFileDragEnter={() => externalDrop.set(!isNonDirectoryPath(activePath()))}
+                          onFileDragLeave={() => externalDrop.set(false)}
+                          onFileDrop={(e) => {
+                            externalDrop.set(false);
+                            if (isNonDirectoryPath(activePath())) {
+                              void openDroppedFoldersInTabs(e.uris);
+                            } else {
+                              importDroppedFiles(e.uris, activePath(), e.mimeTypes);
+                            }
                           }}
                           onMouseUp={(e) => {
                             if (shouldMiddleClickCloseTab(e.button, Boolean(tab().pinned))) {

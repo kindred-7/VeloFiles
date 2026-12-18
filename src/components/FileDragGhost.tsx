@@ -4,6 +4,7 @@ import {
   activeFileDrag,
   activePaneDrag,
   activeTabDrag,
+  fileDragCursor,
   hoveredDropTarget,
   hoveredPaneDropTarget,
   hoveredTabDropTarget,
@@ -31,7 +32,7 @@ export function FileDragGhost() {
             if (target.kind === "tag") return t("dragGhost.addTag", { label: target.label });
             if (target.kind === "tags-tab") return t("dragGhost.dropOnTag");
             if (fromArchive()) return t("dragGhost.extractTo", { label: target.label });
-            return drag().mode === "copy"
+            return fileDragCursor() === "copy"
               ? t("dragGhost.copyTo", { label: target.label })
               : t("dragGhost.moveTo", { label: target.label });
           };
@@ -43,7 +44,7 @@ export function FileDragGhost() {
             if (kind === "tag" || kind === "tags-tab") return "tag";
             if (fromArchive()) return "folder-plus";
             if (drag().fromSidebarShortcut && !kind) return "folder";
-            return drag().mode === "copy" ? "copy" : "file";
+            return fileDragCursor() === "copy" ? "copy" : "file";
           };
 
           return (

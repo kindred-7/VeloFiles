@@ -199,6 +199,16 @@ export function setupAppRuntime(options: {
     });
   });
 
+  // Opening a folder must not recursively total every descendant. Roots
+  // have no file name, so statEntries intentionally omits them.
+  const statLaunchTarget = async (path: string) => {
+    const parentPath = FileSystem.parentDir(path);
+    if (!parentPath) return { path, parentPath, isDir: true };
+    const [entry] = await FileSystem.statEntries([path]);
+    if (!entry) throw new Error("Launch target unavailable");
+    return { path: entry.path, parentPath, isDir: entry.isDir };
+  };
+
   const startShellSelectionCapture = (target: LaunchTarget): Promise<string[]> | null => {
     if (target.select || typeof OsShell.captureShellSelection !== "function") {
       return null;
@@ -226,7 +236,7 @@ export function setupAppRuntime(options: {
     reuseCurrentTab = false,
   ) => {
     const capturePromise = startShellSelectionCapture(target);
-    void FileSystem.inspectProperties(target.path)
+    void statLaunchTarget(target.path)
       .then((info) => {
         if (openWindowCount() === 0) {
           if ((target.select || !info.isDir) && info.parentPath) {
@@ -277,7 +287,7 @@ export function setupAppRuntime(options: {
     },
     openTargetInNewWindow: (target) => {
       const capturePromise = startShellSelectionCapture(target);
-      void FileSystem.inspectProperties(target.path)
+      void statLaunchTarget(target.path)
         .then((info) => {
           if ((target.select || !info.isDir) && info.parentPath) {
             openExplorerWindow({ initialPath: info.parentPath, selectPath: info.path });

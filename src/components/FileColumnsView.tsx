@@ -122,7 +122,8 @@ function AncestorColumn(props: {
                 selected={isHighlighted(entry().path)}
                 onFileDragEnter={() => props.externalDrop.enter(entry())}
                 onFileDragLeave={props.externalDrop.leave}
-                onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
+                testID="vf-drop-entry"
+                onFileDrop={(e) => props.externalDrop.drop(e.uris, entry(), e.mimeTypes)}
                 accessibilityLabel={entry().name}
                 onPress={() => {
                   const item = entry();
@@ -268,7 +269,8 @@ function ActiveColumn(props: { pane: PaneId; label: string; externalDrop: Extern
                 selected={isSelected(entry().path)}
                 onFileDragEnter={() => props.externalDrop.enter(entry())}
                 onFileDragLeave={props.externalDrop.leave}
-                onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
+                testID="vf-drop-entry"
+                onFileDrop={(e) => props.externalDrop.drop(e.uris, entry(), e.mimeTypes)}
                 accessibilityLabel={entry().name}
                 onPress={() => {
                   if (!renaming()) handlePress(entry());

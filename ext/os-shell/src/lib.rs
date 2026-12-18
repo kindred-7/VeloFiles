@@ -260,6 +260,20 @@ impl OsShell {
         open::open_with_dialog(&path)
     }
 
+    /// Current Ctrl/Shift state for an active pointer drag, including stationary pointers.
+    pub fn drag_modifiers() -> u32 {
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_SHIFT};
+            unsafe {
+                u32::from(GetAsyncKeyState(VK_CONTROL.0 as i32) < 0)
+                    | (u32::from(GetAsyncKeyState(VK_SHIFT.0 as i32) < 0) << 1)
+            }
+        }
+        #[cfg(not(windows))]
+        { 0 }
+    }
+
     /// Starts a native Windows OLE outbound drag-and-drop (`SHDoDragDrop`) for `paths` so files
     /// and folders can be dragged from VeloFiles into browsers, WeChat/QQ, Desktop, Photoshop, etc.
     pub async fn start_external_file_drag(paths: Vec<String>) -> ExternalDragResult {

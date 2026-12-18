@@ -1,9 +1,10 @@
 // Internal drag-and-drop coordinator for moving/copying entries onto folders, tabs, sidebar, and dual panes.
-import type { Point, ViewRef } from "nsh";
+import type { GestureResponderEvent, Point, ViewRef } from "nsh";
 import { signal, windowSize } from "nsh";
 import { Window } from "nsh/desktop";
-import { FileSystem, type TransferKind } from "explorer-fs";
+import { FileSystem } from "explorer-fs";
 import { OsShell } from "os-shell";
+import { internalDropMode } from "./dropMode";
 import { isArchiveView } from "../archivePath";
 import { t } from "../i18n";
 import {
@@ -76,7 +77,8 @@ export interface ActiveFileDrag {
   dirPaths: string[];
   primaryName: string;
   sourcePane: PaneId;
-  mode: TransferKind;
+  control: boolean;
+  shift: boolean;
   fromSidebarShortcut?: boolean;
   fromShelf?: boolean;
   x: number;
@@ -164,9 +166,24 @@ export const isDraggingForShelf = () => {
   return drag.paths.some((p) => !isArchiveView(p) && !isVirtualView(p));
 };
 export const hoveredDropTarget = () => {
-  const drag = _activeFileDrag();
-  return drag && drag.windowId === currentWindowId() ? _hoveredDropTarget() : null;
+  const drag = activeFileDrag();
+  const target = _hoveredDropTarget();
+  if (!drag || !target) return null;
+  if (drag.control && drag.shift && !isSpecialDropKind(target.kind) && !drag.paths.every(isArchiveView)) {
+    return null;
+  }
+  return target;
 };
+export function fileDragCursor() {
+  const drag = activeFileDrag();
+  if (!drag) return "auto";
+  const target = hoveredDropTarget();
+  if (!target) return "not-allowed";
+  if (isSpecialDropKind(target.kind)) return "auto";
+  if (drag.paths.every(isArchiveView)) return "copy";
+  return internalDropMode(drag.paths, target.destPath, drag.control, drag.shift) ?? "not-allowed";
+}
+
 export const isDropTargetHovered = (id: string) => hoveredDropTarget()?.id === id;
 export const isPathBeingDragged = (path: string) => {
   const drag = activeFileDrag();
@@ -337,6 +354,27 @@ async function captureDropMeasurements(gen: number, winId: string): Promise<void
   }
 }
 
+// Windows does not emit a pointer move for a modifier change at rest.
+let modifierTimer: ReturnType<typeof setInterval> | null = null;
+function stopModifierWatch() {
+  if (modifierTimer !== null) clearInterval(modifierTimer);
+  modifierTimer = null;
+}
+
+function watchModifiers() {
+  stopModifierWatch();
+  if (typeof OsShell.dragModifiers !== "function") return;
+  let previous = OsShell.dragModifiers();
+  modifierTimer = setInterval(() => {
+    const drag = _activeFileDrag();
+    if (!drag) return stopModifierWatch();
+    const keys = OsShell.dragModifiers();
+    if (keys === previous) return;
+    previous = keys;
+    _activeFileDrag.set({ ...drag, control: Boolean(keys & 1), shift: Boolean(keys & 2) });
+  }, 40);
+}
+
 export function startFileDrag(
   paths: string[],
   primaryName: string,
@@ -373,12 +411,14 @@ export function startFileDrag(
     dirPaths: cleanDirPaths,
     primaryName,
     sourcePane,
-    mode: copyMode ? "copy" : "move",
+    control: copyMode,
+    shift: false,
     fromSidebarShortcut: fromSidebar,
     fromShelf,
     x: pageX,
     y: pageY,
   });
+  watchModifiers();
   pendingMeasure = captureDropMeasurements(gen, winId);
 }
 
@@ -409,7 +449,7 @@ function handoffToExternalFileDrag(paths: string[]) {
     });
 }
 
-export function updateFileDrag(pageX: number, pageY: number, copyMode: boolean) {
+export function updateFileDrag(pageX: number, pageY: number, copyMode: boolean, shift = false) {
   const cur = _activeFileDrag();
   if (!cur) return;
 
@@ -432,7 +472,8 @@ export function updateFileDrag(pageX: number, pageY: number, copyMode: boolean) 
 
   const next: ActiveFileDrag = {
     ...cur,
-    mode: copyMode ? "copy" : "move",
+    control: copyMode,
+    shift,
     x: pageX,
     y: pageY,
   };
@@ -440,12 +481,16 @@ export function updateFileDrag(pageX: number, pageY: number, copyMode: boolean) 
   _hoveredDropTarget.set(hitTestTarget(pageX, pageY, next));
 }
 
-export function finishFileDrag() {
+export function finishFileDrag(event?: GestureResponderEvent) {
   const cur = _activeFileDrag();
   let target = _hoveredDropTarget();
   const measureJob = pendingMeasure;
+  // Ctrl can change while the pointer is stationary over its destination.
+  const control = event?.modifiers?.control ?? cur?.control ?? false;
+  const shift = event?.modifiers?.shift ?? cur?.shift ?? false;
 
   clearRemeasureTimer();
+  stopModifierWatch();
   activeFileDragWindowId = null;
   fileDragWindowBounds = null;
   _draggingFoldersWindowId.set(null);
@@ -475,7 +520,10 @@ export function finishFileDrag() {
       } else if (target.kind === "tags-tab") {
         // Hovering the Tags tab switcher only reveals the tag list; drop onto a color row to tag.
       } else {
-        dropEntriesToFolder(cur.mode, cur.paths, target.destPath, origin);
+        const mode = cur.paths.every(isArchiveView)
+          ? "copy"
+          : internalDropMode(cur.paths, target.destPath, control, shift);
+        if (mode) dropEntriesToFolder(mode, cur.paths, target.destPath, origin);
       }
     }
   })();
@@ -483,6 +531,7 @@ export function finishFileDrag() {
 
 export function cancelFileDrag() {
   clearRemeasureTimer();
+  stopModifierWatch();
   activeFileDragWindowId = null;
   fileDragWindowBounds = null;
   measureGen += 1;

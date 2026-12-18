@@ -53,10 +53,10 @@ test("flat Details and Grid ReadonlyListSource lazily index 25,000 entries and h
   expect(detailsSrc.findEntryIndex("C:\\HugeDir\\missing.txt")).toBe(-1);
 
   // Fast O(1) height estimate & O(visible) marquee hit-test deep inside 25,000 rows
-  expect(estimateDetailsContentHeight(detailsSrc, false)).toBe(4 + 25_000 * 28);
+  expect(estimateDetailsContentHeight(detailsSrc, false)).toBe(4 + 25_000 * 28 + 24_999 * 4);
   const hitStartRow = 10_000;
-  const hitTop = 2 + hitStartRow * 28 + 2;
-  const hitBottom = hitTop + 28 * 3 - 4;
+  const hitTop = 2 + hitStartRow * (28 + 4) + 2;
+  const hitBottom = hitTop + 28 * 3 + 4 * 2 - 4;
   const detailsHits = hitTestDetailsRows(
     detailsSrc,
     { left: 20, top: hitTop, right: 200, bottom: hitBottom },

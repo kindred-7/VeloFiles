@@ -268,7 +268,8 @@ export function FileDetailsList(props: {
                           <View
                             onFileDragEnter={() => props.externalDrop.enter(entry())}
                             onFileDragLeave={props.externalDrop.leave}
-                            onFileDrop={(e) => props.externalDrop.drop(e.uris, entry())}
+                            testID="vf-drop-entry"
+                            onFileDrop={(e) => props.externalDrop.drop(e.uris, entry(), e.mimeTypes)}
                             onContextMenu={onContextMenu}
                             ref={(r) => {
                               if (!canAcceptDrop()) return;
@@ -310,7 +311,7 @@ export function FileDetailsList(props: {
                               return true;
                             }}
                             onResponderMove={(e) =>
-                              updateFileDrag(e.pageX, e.pageY, Boolean(e.modifiers.control))
+                              updateFileDrag(e.pageX, e.pageY, Boolean(e.modifiers.control), e.modifiers.shift)
                             }
                             onResponderRelease={finishFileDrag}
                             onResponderTerminate={cancelFileDrag}

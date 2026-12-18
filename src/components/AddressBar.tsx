@@ -20,6 +20,9 @@ import {
   HOME_VIEW_PATH,
   isArchiveView,
   isBrowsableArchivePath,
+  importDroppedFiles,
+  isDropTargetHovered,
+  isNonDirectoryPath,
   isHomeView,
   isLinuxView,
   isSettingsView,
@@ -34,6 +37,7 @@ import {
   quickSearchEnabled,
   recentPaths,
   refresh,
+  registerDropTarget,
   requestPaneFocus,
   searchQuery,
   searchScope,
@@ -49,6 +53,7 @@ import {
   toggleDetailsPane,
   toggleDualPane,
   toggleSearchScope,
+  unregisterDropTarget,
 } from "../store";
 import {
   computeTabCompletion,
@@ -189,6 +194,48 @@ function SearchInputKeys(props: {
     { when: "always", forFocus: true, overFocused: true },
   );
   return null;
+}
+
+function BreadcrumbButton(props: { item: () => VisibleBreadcrumbSegment }) {
+  const segment = () => props.item().segment;
+  const id = `breadcrumb:${segment().path}`;
+  const external = signal(false);
+  const hovered = () => external() || isDropTargetHovered(id);
+  cleanup(() => unregisterDropTarget(id));
+
+  return (
+    <BaseButton
+      ref={(ref) =>
+        registerDropTarget({
+          id,
+          kind: "folder",
+          priority: 25,
+          ref,
+          getDestPath: () => segment().path,
+          getLabel: () => segment().label,
+        })
+      }
+      testID={isNonDirectoryPath(segment().path) ? undefined : "vf-drop-crumb"}
+      onFileDragEnter={() => external.set(!isNonDirectoryPath(segment().path))}
+      onFileDragLeave={() => external.set(false)}
+      onFileDrop={(e) => {
+        external.set(false);
+        importDroppedFiles(e.uris, segment().path, e.mimeTypes);
+      }}
+      accessibilityLabel={t("addressBar.navigateTo", { label: segment().label })}
+      onPress={() => navigate(segment().path)}
+      style={{ maxWidth: props.item().maxTextWidth + 18 }}
+      class={`h-6 min-w-0 overflow-hidden items-center justify-center rounded-full px-2 active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash} ${
+        hovered() ? "bg-primary/15" : "hover:bg-muted"
+      }`}
+    >
+      <TruncatedText
+        text={segment().label}
+        knownWidth={props.item().maxTextWidth}
+        class={`truncate text-xs font-medium ${hovered() ? "text-primary" : "text-foreground"}`}
+      />
+    </BaseButton>
+  );
 }
 
 /** Row 2: Back/Forward/Up/Refresh + Full-width Pill Breadcrumb/Search Bar + Pane Toggles. */
@@ -522,22 +569,7 @@ export function AddressBar(props: {
                             <View class="px-0.5 shrink-0">
                               <Icon name="chevron-right" size={12} tone="muted" />
                             </View>
-                            <BaseButton
-                              accessibilityLabel={t("addressBar.navigateTo", {
-                                label: item().segment.label,
-                              })}
-                              onPress={() => navigate(item().segment.path)}
-                              style={{ maxWidth: item().maxTextWidth + 18 }}
-                              class={`h-6 min-w-0 items-center justify-center rounded-full px-2 hover:bg-muted active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash}`}
-                            >
-                              <TruncatedText
-                                text={item().segment.label}
-                                knownWidth={item().maxTextWidth}
-                                class={`truncate text-xs font-medium ${
-                                  item().isCurrent ? "text-foreground" : "text-foreground"
-                                }`}
-                              />
-                            </BaseButton>
+                            <BreadcrumbButton item={item} />
                           </View>
                         )}
                       </Each>

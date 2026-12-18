@@ -21,7 +21,7 @@ export function stopDirWatchers() {
   FileSystem.stopAllWatchers();
 }
 
-/** Syncs OS directory watchers (`ReadDirectoryChangesW`) with the active tab's visible pane(s). */
+/** Syncs directory monitors with the active tab's visible pane(s). */
 export function syncDirWatchers(paused = false) {
   if (paused) {
     if (lastWatchedKeySignature !== "" || dirWatchTimer !== null) {

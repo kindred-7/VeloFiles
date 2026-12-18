@@ -186,6 +186,9 @@ export function parseVirtualShellNamespaceArg(args: readonly string[]): string |
 
 function resolveLaunchPath(rawArg: string, cwd: string): string {
   let trimmed = stripSurroundingQuotes(rawArg);
+  // Shell can quote a drive root even for an unquoted %1. The final
+  // backslash escapes the closing quote in argv, leaving e.g. D:".
+  if (/^[a-z]:"$/i.test(trimmed)) return trimmed.slice(0, 2) + "\\";
   if (!trimmed) return "";
   if (isWindowsShellNamespacePath(trimmed)) return trimmed;
   if (/^file:\/\//i.test(trimmed)) {

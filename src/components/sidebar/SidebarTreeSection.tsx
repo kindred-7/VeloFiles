@@ -213,9 +213,10 @@ export function SidebarTreeSection(props: { overlaysIdle: () => boolean }) {
                         onFileDragLeave={() => {
                           if (extDropFolder() === row().id) extDropFolder.set(null);
                         }}
+                        testID="vf-drop-sidebar"
                         onFileDrop={(e) => {
                           extDropFolder.set(null);
-                          importDroppedFiles(e.uris, row().id);
+                          importDroppedFiles(e.uris, row().id, e.mimeTypes);
                         }}
                         class={`min-h-7 flex-row items-stretch rounded-(--radius) border ${
                           extDropFolder() === row().id || treeDropHovered()

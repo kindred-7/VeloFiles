@@ -43,10 +43,10 @@ export function createExternalDrop(currentPath: () => string) {
     enter: (entry?: FileEntry) => target.set(destination(entry)),
     leave: () => target.set(""),
     hovered: (entry: FileEntry) => entry.isDir && target() === entry.path,
-    drop(uris: string[], entry?: FileEntry) {
+    drop(uris: string[], entry?: FileEntry, types?: readonly string[]) {
       target.set("");
       const dest = destination(entry);
-      if (dest) importDroppedFiles(uris, dest);
+      if (dest) importDroppedFiles(uris, dest, types);
     },
   };
 }

@@ -366,7 +366,7 @@ export function SidebarFavoritesSection(props: {
                             return true;
                           }}
                           onResponderMove={(e) =>
-                            props.drag.updateDrag(e.pageX, e.pageY, Boolean(e.modifiers?.control))
+                            props.drag.updateDrag(e.pageX, e.pageY, Boolean(e.modifiers?.control), e.modifiers.shift)
                           }
                           onResponderRelease={props.drag.finishDrag}
                           onResponderTerminate={props.drag.cancelDrag}
@@ -374,9 +374,10 @@ export function SidebarFavoritesSection(props: {
                           onFileDragLeave={() => {
                             if (extDropFolder() === entry().item.path) extDropFolder.set(null);
                           }}
+                          testID="vf-drop-sidebar"
                           onFileDrop={(e) => {
                             extDropFolder.set(null);
-                            importDroppedFiles(e.uris, entry().item.path);
+                            importDroppedFiles(e.uris, entry().item.path, e.mimeTypes);
                           }}
                           class={`rounded-(--radius) ${
                             dragging() ? "opacity-40" : ""

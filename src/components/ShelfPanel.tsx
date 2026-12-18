@@ -245,7 +245,7 @@ export function ShelfPanel() {
                         return true;
                       }}
                       onResponderMove={(e) =>
-                        updateFileDrag(e.pageX, e.pageY, Boolean(e.modifiers?.control))
+                        updateFileDrag(e.pageX, e.pageY, Boolean(e.modifiers?.control), e.modifiers.shift)
                       }
                       onResponderRelease={finishFileDrag}
                       onResponderTerminate={cancelFileDrag}
