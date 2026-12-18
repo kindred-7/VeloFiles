@@ -4,6 +4,14 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本（Semantic Versioning）](https://semver.org/lang/zh-CN/)。
 
+## [0.5.5] - 2026-12-18
+
+### Added
+- **拖放目标提示** — 目录拖放目标会标注本次操作是移动还是复制。
+
+### Fixed
+- **拖放目标跟踪** — 拖动过程中滚动列表时，悬停高亮与最终落点会随指针下的内容同步更新。
+
 ## [0.5.4] - 2026-12-18
 
 ### Added

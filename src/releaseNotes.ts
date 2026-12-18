@@ -206,6 +206,19 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.5": {
+    date: "2026-12-18",
+    en: `### Added
+- **Drop target hints** — Folder drop targets label the pending action as move or copy.
+
+### Fixed
+- **Drag target tracking** — Scrolling a list during a drag keeps the hovered drop target and the final drop in sync with what is under the pointer.`,
+    zh: `### Added
+- **拖放目标提示** — 目录拖放目标会标注本次操作是移动还是复制。
+
+### Fixed
+- **拖放目标跟踪** — 拖动过程中滚动列表时，悬停高亮与最终落点会随指针下的内容同步更新。`,
+  },
   "0.5.4": {
     date: "2026-12-18",
     en: `### Added
