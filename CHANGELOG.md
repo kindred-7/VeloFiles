@@ -5,6 +5,21 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] - 2026-12-18
+
+### Added
+- **Address bar drops** — Drag files and folders onto a visible parent folder in the address bar. The highlighted folder and drag preview show the destination and action.
+- **Windows folder integration** — The default folder handler now covers drive roots. Drop files from another window onto a folder, a directory tab, a breadcrumb or a sidebar location.
+
+### Changed
+- **Drag and drop** — Within a window, same-drive drops move and cross-drive drops copy. Drops from other windows default to copy. Hold Ctrl to copy or Shift to move when the source allows it. Ctrl+Shift is reserved for shortcuts.
+- **Faster startup** — Opening a folder or drive from Windows no longer scans all its descendants to calculate its size.
+
+### Fixed
+- **Parent folder access** — Browsing a subfolder no longer keeps a directory watch handle open between refreshes, allowing Windows to rename or move its parent.
+- **Cross-drive moves** — Source cleanup checks destination file sizes and preserves copied data if cleanup fails.
+- **Address bar** — Long folder names no longer cover the address bar overflow button.
+
 ## [0.5.3] - 2026-12-16
 
 ### Added

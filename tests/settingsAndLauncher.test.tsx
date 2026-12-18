@@ -4,6 +4,7 @@ import { FileSystem } from "explorer-fs";
 import { OsShell } from "os-shell";
 import { folderTitleFromPath } from "../src/format";
 import { formatError } from "../src/logger";
+import manifest from "../nsh.json";
 import { getBundledReleaseNotes, parseReleaseNotesMarkdown } from "../src/releaseNotes";
 import {
   describeTrayUpdateState,
@@ -319,7 +320,7 @@ test("automatically opens What's New release notes modal once after upgrading fr
     ...DESKTOP,
     modules: {
       "nsh/updater": {
-        shellInfo: { version: "0.4.3", build: 7, nshVersion: "0.10.0", packages: false },
+        shellInfo: { version: manifest.version, build: manifest.build, nshVersion: "0.10.0", packages: false },
         checkForUpdate: null,
         downloadUpdate: null,
         installOnQuit: null,
@@ -327,40 +328,40 @@ test("automatically opens What's New release notes modal once after upgrading fr
       },
     },
     storage: {
-      "explorer.updater.lastSeenVersion.v1": "0.4.2",
+      "explorer.updater.lastSeenVersion.v1": "0.5.3",
       "explorer.updater.pendingReleaseNotes.v1": JSON.stringify({
-        version: "0.4.3",
+        version: manifest.version,
         date: "2026-12-13",
         notes: "### Added\n- **Post-Update Notes**: Automatically shown once after upgrading.",
-        url: "https://github.com/shixiaozhong/VeloFiles/releases/tag/v0.4.3",
+        url: `https://github.com/${manifest.updater.github}/releases/tag/v${manifest.version}`,
         source: "post-update",
       }),
     },
   });
   await app.waitFor("id:release-notes-modal");
-  await app.waitFor("What's New in VeloFiles 0.4.3");
+  await app.waitFor(`What's New in VeloFiles ${manifest.version}`);
   await app.waitFor("Post-Update Notes");
   await app.press("id:release-notes-close-btn");
   await app.waitFor("id:release-notes-modal", { state: "gone" });
 });
 
 test("renders localized Simplified Chinese release notes aligned with CHANGELOG and keeps body text upright", async () => {
-  const enBundled = getBundledReleaseNotes("0.4.3", "en");
-  const zhBundled = getBundledReleaseNotes("0.4.3", "zh-CN");
+  const enBundled = getBundledReleaseNotes("0.5.4", "en");
+  const zhBundled = getBundledReleaseNotes("0.5.4", "zh-CN");
   expect(enBundled).toBeDefined();
   expect(zhBundled).toBeDefined();
 
   const enParsed = parseReleaseNotesMarkdown(enBundled!.notes);
   const zhParsed = parseReleaseNotesMarkdown(zhBundled!.notes);
   expect(enParsed.sections.map((s) => [s.tone, s.items.length])).toEqual([
-    ["added", 5],
-    ["changed", 3],
-    ["fixed", 4],
+    ["added", 2],
+    ["changed", 2],
+    ["fixed", 3],
   ]);
   expect(zhParsed.sections.map((s) => [s.tone, s.items.length])).toEqual([
-    ["added", 5],
-    ["changed", 3],
-    ["fixed", 4],
+    ["added", 2],
+    ["changed", 2],
+    ["fixed", 3],
   ]);
 
   const app = await open(APP_ENTRY, {
@@ -376,12 +377,14 @@ test("renders localized Simplified Chinese release notes aligned with CHANGELOG 
   await app.press("id:about-changelog-btn");
 
   await app.waitFor("id:release-notes-modal");
-  await app.waitFor("VeloFiles 0.4.3 的更新内容");
-  await app.waitFor("DiskTree 重复文件查找与安全 NTFS 硬链接去重");
+  const current = getBundledReleaseNotes(manifest.version, "zh-CN")!;
+  const [first, second] = parseReleaseNotesMarkdown(current.notes).sections[0].items;
+  await app.waitFor(`VeloFiles ${manifest.version} 的更新内容`);
+  await app.waitFor(first.title);
   await app.waitFor("优化与变更");
   await app.waitFor("问题修复");
-  expect(app.spanStyle("text:DiskTree 重复文件查找与安全 NTFS 硬链接去重").italic).toBe(false);
-  expect(app.spanStyle("text:DiskTree 智能空间体检").italic).toBe(false);
+  expect(app.spanStyle(`text:${first.title}`).italic).toBe(false);
+  expect(app.spanStyle(`text:${second.title}`).italic).toBe(false);
 
   await app.press("id:release-notes-close-btn");
   await app.waitFor("id:release-notes-modal", { state: "gone" });

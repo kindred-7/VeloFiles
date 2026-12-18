@@ -206,6 +206,33 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.4": {
+    date: "2026-12-18",
+    en: `### Added
+- **Address bar drops** — Drag files and folders onto a visible parent folder in the address bar. The highlighted folder and drag preview show the destination and action.
+- **Windows folder integration** — The default folder handler now covers drive roots. Drop files from another window onto a folder, a directory tab, a breadcrumb or a sidebar location.
+
+### Changed
+- **Drag and drop** — Within a window, same-drive drops move and cross-drive drops copy. Drops from other windows default to copy. Hold Ctrl to copy or Shift to move when the source allows it. Ctrl+Shift is reserved for shortcuts.
+- **Faster startup** — Opening a folder or drive from Windows no longer scans all its descendants to calculate its size.
+
+### Fixed
+- **Parent folder access** — Browsing a subfolder no longer keeps a directory watch handle open between refreshes, allowing Windows to rename or move its parent.
+- **Cross-drive moves** — Source cleanup checks destination file sizes and preserves copied data if cleanup fails.
+- **Address bar** — Long folder names no longer cover the address bar overflow button.`,
+    zh: `### Added
+- **地址栏拖放** — 将文件或文件夹拖到地址栏中可见的上级目录，目标目录会高亮，拖动提示会显示操作和目标。
+- **Windows 文件夹接管** — 默认文件管理器设置现已覆盖磁盘根目录。支持从其他窗口拖入文件夹、目录标签页、地址栏和侧边栏目录。
+
+### Changed
+- **拖放规则** — 同窗口同盘默认移动，跨盘或跨窗口默认复制。按住 Ctrl 复制，来源允许移动时按住 Shift 移动。Ctrl+Shift 预留给快捷方式。
+- **打开目录提速** — 从 Windows 打开文件夹或磁盘时，跳过递归统计目录大小的步骤。
+
+### Fixed
+- **上级目录占用** — 浏览子目录时，自动刷新不再持续占用目录句柄，减少移动或重命名上级目录时的拒绝访问提示。
+- **跨盘移动保护** — 清理源文件前核对目标文件大小，清理失败时保留已复制的数据。
+- **地址栏点击区域** — 修复超长目录名遮挡省略号按钮的问题。`,
+  },
   "0.5.3": {
     date: "2026-12-16",
     en: `### Added
