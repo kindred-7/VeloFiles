@@ -370,6 +370,7 @@
     "loadingFolder": "正在加载文件夹…",
     "couldNotOpenFolder": "无法打开文件夹",
     "goHome": "返回主页",
+    "dropToMoveInto": "释放以移动到 %{folder}",
     "dropToCopyInto": "释放以复制到 %{folder}",
     "renameEntry": "重命名 %{name}"
   },

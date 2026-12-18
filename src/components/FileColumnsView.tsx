@@ -120,7 +120,7 @@ function AncestorColumn(props: {
             {(entry) => (
               <BaseButton
                 selected={isHighlighted(entry().path)}
-                onFileDragEnter={() => props.externalDrop.enter(entry())}
+                onFileDragEnter={(e) => props.externalDrop.enter(entry(), e.mimeTypes)}
                 onFileDragLeave={props.externalDrop.leave}
                 testID="vf-drop-entry"
                 onFileDrop={(e) => props.externalDrop.drop(e.uris, entry(), e.mimeTypes)}
@@ -267,7 +267,7 @@ function ActiveColumn(props: { pane: PaneId; label: string; externalDrop: Extern
             return (
               <BaseButton
                 selected={isSelected(entry().path)}
-                onFileDragEnter={() => props.externalDrop.enter(entry())}
+                onFileDragEnter={(e) => props.externalDrop.enter(entry(), e.mimeTypes)}
                 onFileDragLeave={props.externalDrop.leave}
                 testID="vf-drop-entry"
                 onFileDrop={(e) => props.externalDrop.drop(e.uris, entry(), e.mimeTypes)}

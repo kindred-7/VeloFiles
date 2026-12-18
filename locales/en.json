@@ -370,6 +370,7 @@
     "loadingFolder": "Loading folder…",
     "couldNotOpenFolder": "Could not open folder",
     "goHome": "Go Home",
+    "dropToMoveInto": "Drop to move into %{folder}",
     "dropToCopyInto": "Drop to copy into %{folder}",
     "renameEntry": "Rename %{name}"
   },

@@ -885,7 +885,7 @@ export function FileListView(props: {
             setActivePane(pane());
             clearSelection(pane());
           }}
-          onFileDragEnter={() => externalDrop.enter()}
+          onFileDragEnter={(e) => externalDrop.enter(undefined, e.mimeTypes)}
           onFileDragLeave={externalDrop.leave}
           onFileDrop={(e) => externalDrop.drop(e.uris, undefined, e.mimeTypes)}
           class={`relative flex-1 min-w-0 bg-card focus-visible:outline-none ${
@@ -1239,9 +1239,11 @@ export function FileListView(props: {
           }`}
         >
           <View class="flex-row items-center gap-2 rounded-lg border border-primary/40 bg-popover px-4 py-2.5 shadow-lg">
-            <Icon name="folder-plus" size={16} tone="primary" />
+            <Icon name={externalDrop.moving() ? "folder-input" : "folder-plus"} size={16} tone="primary" />
             <Text class="text-xs font-semibold text-foreground">
-              {t("fileList.dropToCopyInto", { folder: folderTitleFromPath(externalDrop.target()) })}
+              {t(externalDrop.moving() ? "fileList.dropToMoveInto" : "fileList.dropToCopyInto", {
+                folder: folderTitleFromPath(externalDrop.target()),
+              })}
             </Text>
           </View>
         </View>

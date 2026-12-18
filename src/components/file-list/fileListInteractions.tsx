@@ -22,6 +22,7 @@ import {
   toggleSelect,
   type PaneId,
 } from "../../store";
+import { externalDropMode } from "../../store/dropMode";
 import { Text } from "../../ui";
 import {
   fileInfoTipCacheKey,
@@ -34,13 +35,18 @@ import {
 // destination again on release, since virtualized rows can be reused.
 export function createExternalDrop(currentPath: () => string) {
   const target = signal("");
+  const moving = signal(false);
   const destination = (entry?: FileEntry) => {
     const path = entry?.isDir ? entry.path : currentPath();
     return isNonDirectoryPath(path) ? "" : path;
   };
   return {
     target,
-    enter: (entry?: FileEntry) => target.set(destination(entry)),
+    moving,
+    enter(entry?: FileEntry, types?: readonly string[]) {
+      moving.set(externalDropMode(types) === "move");
+      target.set(destination(entry));
+    },
     leave: () => target.set(""),
     hovered: (entry: FileEntry) => entry.isDir && target() === entry.path,
     drop(uris: string[], entry?: FileEntry, types?: readonly string[]) {
