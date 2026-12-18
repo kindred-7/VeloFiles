@@ -62,7 +62,26 @@ jobs:
       - name: Build bundle
         run: nsh build
 
+      # A simultaneous main + version tag push already starts release.yml.
+      # Keep PRs, manual runs and ordinary pushes on the full test path.
+      - name: Detect tagged release push
+        id: release
+        if: github.event_name == 'push'
+        run: |
+          $version = (Get-Content -Raw nsh.json | ConvertFrom-Json).version
+          $tag = "refs/tags/v$version"
+          $refs = git ls-remote --tags origin $tag "$tag^{}"
+          if ($LASTEXITCODE -ne 0) { throw "Could not query release tag" }
+          foreach ($ref in $refs) {
+            $sha, $name = $ref -split "\s+", 2
+            if ($sha -eq $env:GITHUB_SHA -and $name -in @($tag, "$tag^{}")) {
+              Write-Host "Skipping test suites for $tag at $sha"
+              "skip_tests=true" >> $env:GITHUB_OUTPUT
+            }
+          }
+
       - name: Run Rust crate unit tests
+        if: steps.release.outputs.skip_tests != 'true'
         run: |
           $crates = @("disk-tree", "explorer-fs", "file-preview", "git", "quick-search")
           foreach ($crate in $crates) {
@@ -75,6 +94,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run TSX unit tests
+        if: steps.release.outputs.skip_tests != 'true'
         run: |
           $unitSuites = @(
             "src/format.test.tsx",
@@ -92,6 +112,7 @@ jobs:
           }
 
       - name: Run headless desktop E2E tests
+        if: steps.release.outputs.skip_tests != 'true'
         run: |
           $e2eSuites = @(
             "tests/settingsAndLauncher.test.tsx",
