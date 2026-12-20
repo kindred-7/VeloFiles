@@ -6,9 +6,10 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,14 +45,14 @@ jobs:
           path: |
             target/debug
             target/describe
-          key: ${{ runner.os }}-nsh-target-0.10.0-${{ hashFiles('nsh.json', 'nsh.lock', 'ext/**/Cargo.lock', 'ext/**/Cargo.toml') }}
+          key: ${{ runner.os }}-nsh-target-0.10.1-${{ hashFiles('nsh.json', 'nsh.lock', 'ext/**/Cargo.lock', 'ext/**/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-nsh-target-0.10.0-
+            ${{ runner.os }}-nsh-target-0.10.1-
 
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
         with:
-          version: v0.10.0
+          version: v0.10.1
 
       - name: Verify NSH CLI & Type-check
         run: |
@@ -62,26 +63,7 @@ jobs:
       - name: Build bundle
         run: nsh build
 
-      # A simultaneous main + version tag push already starts release.yml.
-      # Keep PRs, manual runs and ordinary pushes on the full test path.
-      - name: Detect tagged release push
-        id: release
-        if: github.event_name == 'push'
-        run: |
-          $version = (Get-Content -Raw nsh.json | ConvertFrom-Json).version
-          $tag = "refs/tags/v$version"
-          $refs = git ls-remote --tags origin $tag "$tag^{}"
-          if ($LASTEXITCODE -ne 0) { throw "Could not query release tag" }
-          foreach ($ref in $refs) {
-            $sha, $name = $ref -split "\s+", 2
-            if ($sha -eq $env:GITHUB_SHA -and $name -in @($tag, "$tag^{}")) {
-              Write-Host "Skipping test suites for $tag at $sha"
-              "skip_tests=true" >> $env:GITHUB_OUTPUT
-            }
-          }
-
       - name: Run Rust crate unit tests
-        if: steps.release.outputs.skip_tests != 'true'
         run: |
           $crates = @("disk-tree", "explorer-fs", "file-preview", "git", "quick-search")
           foreach ($crate in $crates) {
@@ -94,7 +76,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run TSX unit tests
-        if: steps.release.outputs.skip_tests != 'true'
         run: |
           $unitSuites = @(
             "src/format.test.tsx",
@@ -102,6 +83,7 @@ jobs:
             "src/pathAutocomplete.test.tsx",
             "src/archivePath.test.tsx",
             "src/components/file-list/listSources.test.tsx",
+            "src/store/pathConflicts.test.tsx",
             "src/store/actions.test.tsx",
             "src/store/updater.test.tsx"
           )
@@ -112,7 +94,6 @@ jobs:
           }
 
       - name: Run headless desktop E2E tests
-        if: steps.release.outputs.skip_tests != 'true'
         run: |
           $e2eSuites = @(
             "tests/settingsAndLauncher.test.tsx",

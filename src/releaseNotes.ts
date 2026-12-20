@@ -206,6 +206,27 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.6": {
+    date: "2026-12-21",
+    en: `### Changed
+- **Concurrent operations** — When two windows try to change overlapping paths, the second operation stops and explains which path is busy.
+- **Distribution** — The installer and portable ZIP include the project and font licenses. Releases now require the CI test suites.
+
+### Fixed
+- **Undo copy** — Check the copy and its contents before sending it to the Recycle Bin. Stop if the copy has changed or cannot be verified.
+- **Cross-volume moves** — Verify transfer records before removing source entries. Keep committed copies and report incomplete cleanup.
+- **Windows integration** — During uninstall, clear folder and Win+E commands only if they still point to this installation.
+- **Keyboard shortcuts** — A pending click-to-rename no longer diverts Ctrl+Z to the name editor after a copy.`,
+    zh: `### Changed
+- **多窗口操作** — 多个窗口同时修改同一路径或关联目录时，后发的操作会停止并提示被占用的路径。
+- **发行包** — 安装包和便携包附带项目及字体许可。正式发布前必须通过 CI 测试。
+
+### Fixed
+- **撤销复制** — 核对副本和目录内容后移入回收站。副本已改变或无法验证时停止撤销。
+- **跨盘移动** — 清理源文件前核对传输记录，清理失败时保留已写入的副本并提示。
+- **卸载恢复** — 仅清理仍指向当前安装目录的文件夹和 Win+E 打开命令。
+- **键盘快捷键** — 复制时取消待触发的点击重命名，避免 Ctrl+Z 被文件名编辑框截获。`,
+  },
   "0.5.5": {
     date: "2026-12-18",
     en: `### Added

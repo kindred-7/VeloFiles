@@ -12,10 +12,16 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   release-windows:
+    needs: verify
+    permissions:
+      contents: write
     name: Build & Publish Windows Release
     runs-on: windows-latest
     defaults:
@@ -28,19 +34,26 @@ jobs:
 
       - name: Validate release version matches nsh.json
         id: version
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
           $manifest = Get-Content -LiteralPath "nsh.json" -Raw | ConvertFrom-Json
           $appVersion = [string]$manifest.version
-          $tagName = if ("${{ github.ref_type }}" -eq "tag") {
-            "${{ github.ref_name }}"
-          } elseif (-not [string]::IsNullOrWhiteSpace("${{ inputs.tag }}")) {
-            "${{ inputs.tag }}"
+          $tagName = if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $env:GITHUB_REF_NAME
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:REQUESTED_TAG)) {
+            $env:REQUESTED_TAG
           } else {
             "v$appVersion"
           }
           $expectedTag = "v$appVersion"
           if ($tagName -ne $expectedTag) {
             throw "Tag '$tagName' does not match nsh.json version '$appVersion' (expected '$expectedTag')."
+          }
+          $remote = git ls-remote --tags origin "refs/tags/$tagName" "refs/tags/$tagName^{}"
+          if ($LASTEXITCODE -ne 0) { throw "Cannot verify release tag." }
+          if ($remote -and !($remote -match "^$env:GITHUB_SHA\s")) {
+            throw "The release tag does not point to the tested commit."
           }
           $isPrerelease = if ($tagName.Contains("-")) { "true" } else { "false" }
           Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$tagName"
@@ -65,7 +78,7 @@ jobs:
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
         with:
-          version: v0.10.0
+          version: v0.10.1
 
       - name: Ensure Inno Setup 6 is available
         run: |
@@ -83,6 +96,7 @@ jobs:
       - name: Type-check before packaging
         run: |
           nsh --version
+          & scripts/prepare-nsh-windows.ps1
           nsh check
 
       - name: Fetch previous release archives for delta patches
@@ -125,9 +139,15 @@ jobs:
           $prevRaw = "${{ steps.prev_releases.outputs.archives }}"
           & scripts/package-windows.ps1 -ReleaseTag "${{ steps.version.outputs.tag }}" -PreviousArchives $prevRaw
 
+      - name: Test Explorer association cleanup in an isolated registry subtree
+        run: |
+          if (!(Test-Path .nsh/out/VeloFiles-setup.exe)) { throw "Installer missing." }
+          & tests/windows-explorer-uninstall.ps1
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          target_commitish: ${{ github.sha }}
           tag_name: ${{ steps.version.outputs.tag }}
           name: VeloFiles ${{ steps.version.outputs.tag }}
           prerelease: ${{ steps.version.outputs.prerelease }}

@@ -122,12 +122,68 @@ test("supports Ctrl+Z / Ctrl+Y undo and redo for rename and copy", async () => {
 
     await app.keyboard.press("mod+y");
     await app.waitFor("beta - Copy.txt");
+
+    await app.waitUntil(() => app.texts().some((text) => text.includes("Redid") && text.includes("Copy")));
+    // Replace the redo output with a different file at the same path.
+    const copy = undoDir + "\\beta - Copy.txt";
+    FileSystem.renameEntry(copy, "saved.txt");
+    FileSystem.createFile(undoDir, "beta - Copy.txt");
+    await app.keyboard.press("mod+z");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("Undo stopped")));
+    expect((await FileSystem.statEntries([copy])).length).toBe(1);
   } finally {
     try {
       FileSystem.deleteEntries([undoDir]);
     } catch {
       // Ignore cleanup errors
     }
+  }
+});
+
+test("redo without a copy snapshot leaves the preceding undo available", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "redo-snapshot-" + Date.now());
+  try {
+    const original = FileSystem.createFile(root, "item.txt");
+    let recycled = 0;
+    const app = await open(APP_ENTRY, {
+      ...clipboardDesktop,
+      modules: {
+        ...clipboardDesktop.modules,
+        "os-shell": {
+          ...clipboardDesktop.modules["os-shell"],
+          "OsShell.trashEntriesAsync": (...args: unknown[]) => {
+            const [path] = args[0] as string[];
+            FileSystem.renameEntry(path, "recycled-" + ++recycled + ".txt");
+            return 1;
+          },
+        },
+        "explorer-fs": {
+          "FileSystem.transferEntriesAsync": () => {
+            const [copy] = FileSystem.copyEntriesDetailed([original], root);
+            return { completed: [{ from: original, to: copy.to }] };
+          },
+        },
+      },
+    });
+    await app.waitFor("App.tsx");
+    await enterFolder(app, root);
+    await app.waitFor("label:item.txt");
+    await app.press("label:item.txt");
+    await app.keyboard.press("mod+c");
+    await app.keyboard.press("mod+v");
+    await app.waitFor("label:item - Copy.txt");
+    await app.keyboard.press("mod+v");
+    await app.waitFor("label:item - Copy (2).txt");
+    await app.keyboard.press("mod+z");
+    await app.waitFor("label:recycled-1.txt");
+    await app.keyboard.press("mod+y");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("without a verification snapshot")));
+    await app.waitFor("label:item - Copy (2).txt");
+    await app.keyboard.press("mod+z");
+    await app.waitFor("label:item - Copy.txt", { state: "gone" });
+    expect(app.shows("label:item - Copy (2).txt")).toBe(true);
+  } finally {
+    FileSystem.deleteEntries([root]);
   }
 });
 
@@ -248,6 +304,263 @@ test("partially completed cut can be undone, redone and retried for remaining fi
     await app.keyboard.press("mod+z");
     await app.waitFor("label:b.txt", { state: "gone" });
     expect((await FileSystem.listDir(dest, true)).entries[0].name).toBe("a.txt");
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+test("a failed link prompts once and continues the same copy after Skip", async () => {
+  const root = FileSystem.createDir(
+    FileSystem.currentDir() + "\\.nsh",
+    "link-prompt-" + Date.now(),
+  );
+  try {
+    const source = FileSystem.createDir(root, "source");
+    const dest = FileSystem.createDir(root, "destination");
+    const link = source + "\\logs";
+    const calls: string[] = [];
+    let skipped = false;
+    const app = await open(APP_ENTRY, {
+      ...DESKTOP,
+      modules: {
+        ...clipboardDesktop.modules,
+        "explorer-fs": {
+          "FileSystem.startTransferJob": () => {
+            calls.push("start");
+            return 92;
+          },
+          "FileSystem.pollTransferJob": () => ({
+            jobId: 92,
+            state: skipped ? "done" : "running",
+            totalItems: 1,
+            processedItems: skipped ? 1 : 0,
+            currentName: "source",
+            totalBytes: 0,
+            transferredBytes: 0,
+            linkIssue: skipped ? null : { path: link, error: "Access denied", skipItem: null },
+            skippedLinks: skipped ? 1 : 0,
+            completed: skipped
+              ? [{ from: source, to: dest + "\\source", copySnapshot: "snapshot" }]
+              : [],
+            overwrittenDestinations: [],
+            skippedCount: 0,
+            skippedSources: [],
+            error: null,
+          }),
+          "FileSystem.skipTransferLink": () => {
+            calls.push("skip");
+            skipped = true;
+          },
+          "FileSystem.cancelTransferJob": () => {
+            calls.push("cancel");
+          },
+          "FileSystem.releaseTransferJob": () => {
+            calls.push("release");
+          },
+        },
+      },
+    });
+    await app.waitFor("App.tsx");
+    await enterFolder(app, root);
+    await app.waitFor("label:source");
+    await app.press("label:source");
+    await app.keyboard.press("mod+c");
+    await enterFolder(app, dest);
+    await app.waitFor("This folder is empty");
+    app.onDialog((dialog) => {
+      expect(dialog.message).toContain(link);
+      expect(dialog.message).toContain("Access denied");
+      return "Skip";
+    });
+    await app.keyboard.press("mod+v");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("Skipped links: 1")));
+    expect(calls).toEqual(["start", "skip", "release"]);
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+test("blocks deleting the destination during a copy and requires a manual retry", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "copy-busy-" + Date.now());
+  try {
+    const dest = FileSystem.createDir(root, "destination");
+    FileSystem.createFile(root, "source.txt");
+    let cancelled = false;
+    let trashStarts = 0;
+    let trashFinished = false;
+    const app = await open(APP_ENTRY, {
+      ...DESKTOP,
+      modules: {
+        "os-shell": {
+          ...clipboardDesktop.modules["os-shell"],
+          "OsShell.startTrashJob": () => {
+            trashStarts++;
+            return 81;
+          },
+          "OsShell.pollTrashJob": () => ({
+            jobId: 81,
+            state: "done",
+            totalItems: 1,
+            processedItems: 1,
+            totalBytes: 0,
+            processedBytes: 0,
+            currentName: "destination",
+            error: null,
+          }),
+          "OsShell.releaseTrashJob": () => {
+            trashFinished = true;
+          },
+        },
+        "explorer-fs": {
+          "FileSystem.startTransferJob": () => 80,
+          "FileSystem.pollTransferJob": () => ({
+            jobId: 80,
+            state: cancelled ? "cancelled" : "running",
+            totalItems: 1,
+            processedItems: 0,
+            totalBytes: 2,
+            transferredBytes: 1,
+            currentName: "source.txt",
+            completed: [],
+            overwrittenDestinations: [],
+            skippedCount: 0,
+            skippedSources: [],
+            error: null,
+          }),
+          "FileSystem.cancelTransferJob": () => {
+            cancelled = true;
+          },
+          "FileSystem.releaseTransferJob": () => {},
+        },
+      },
+    });
+    await app.waitFor("App.tsx");
+    await enterFolder(app, root);
+    await app.waitFor("label:source.txt");
+    await app.press("label:source.txt");
+    await app.keyboard.press("mod+c");
+    await enterFolder(app, dest);
+    await app.waitFor("This folder is empty");
+    await app.keyboard.press("mod+v");
+    await app.waitFor("id:transfer-progress-banner");
+    await enterFolder(app, root);
+    await app.waitFor("label:destination");
+    await app.press("label:destination");
+    await app.keyboard.press("mod+d");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("Operation blocked")));
+    expect(trashStarts).toBe(0);
+    await app.press("id:transfer-cancel-btn");
+    await app.waitFor("id:transfer-progress-banner", { state: "gone" });
+    expect(trashStarts).toBe(0);
+    await app.press("label:source.txt");
+    await app.press("label:destination");
+    await app.keyboard.press("mod+d");
+    await app.waitUntil(() => trashFinished);
+    expect(trashStarts).toBe(1);
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+test("a committed copy with cleanup errors leaves only unprocessed paths on the cut clipboard", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "cut-cleanup-" + Date.now());
+  try {
+    const src = FileSystem.createDir(root, "source");
+    const dest = FileSystem.createDir(root, "dest");
+    const pending = FileSystem.createFile(src, "a.txt");
+    const committed = FileSystem.createFile(src, "b.txt");
+    const backup = dest + "\\previous";
+    const plans: string[][] = [];
+    const app = await open(APP_ENTRY, {
+      ...clipboardDesktop,
+      modules: {
+        ...clipboardDesktop.modules,
+        "explorer-fs": {
+          "FileSystem.startTransferJob": (items: { source: string }[]) => {
+            plans.push(items.map((item) => item.source));
+            return 91;
+          },
+          "FileSystem.pollTransferJob": () => ({
+            jobId: 91, state: "error", totalBytes: 2, transferredBytes: 1,
+            totalItems: 2, processedItems: 1, currentName: "a.txt",
+            completed: [{
+              from: committed, to: dest + "\\b.txt",
+              cleanup: { stage: "source", backupPath: backup, detail: "in use" },
+            }],
+            overwrittenDestinations: [dest + "\\b.txt"],
+            skippedCount: 0, skippedSources: [], error: "Could not read file: denied",
+          }),
+          "FileSystem.releaseTransferJob": () => {},
+        },
+      },
+    });
+    await app.waitFor("App.tsx");
+    await enterFolder(app, src);
+    await app.waitFor("label:b.txt");
+    await app.press("label:a.txt");
+    await app.keyboard.press("mod+a");
+    await app.waitFor("2 selected");
+    await app.keyboard.press("mod+x");
+    await enterFolder(app, dest);
+    await app.waitFor("This folder is empty");
+    await app.keyboard.press("mod+v");
+    await app.waitUntil(() => app.texts().some((text) =>
+      text.includes("Copy kept") && text.includes(backup) && text.includes("denied"),
+    ));
+    await app.keyboard.press("mod+v");
+    await app.waitUntil(() => plans.length === 2);
+    expect(plans[1]).toEqual([pending]);
+  } finally {
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+test("move undo consumes a committed restore with a cleanup warning and keeps both tags", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "undo-cleanup-" + Date.now());
+  try {
+    const source = FileSystem.createDir(root, "source");
+    const dest = FileSystem.createDir(root, "destination");
+    const original = FileSystem.createFile(source, "item.txt");
+    const moved = dest + "\\item.txt";
+    let attempts = 0;
+    const app = await open(APP_ENTRY, {
+      ...clipboardDesktop,
+      modules: {
+        ...clipboardDesktop.modules,
+        "explorer-fs": {
+          "FileSystem.moveExactAsync": () => {
+            attempts++;
+            FileSystem.copyEntries([moved], source);
+            return { stage: "source", detail: "file locked" };
+          },
+        },
+      },
+    });
+    await app.waitFor("App.tsx");
+    await enterFolder(app, source);
+    await app.waitFor("label:item.txt");
+    await app.press("label:item.txt");
+    await app.press("label:Assign tags");
+    await app.press("label:Red");
+    const tags = () => Object.keys(JSON.parse(app.storage()["explorer.tags.v1"] ?? "{}"));
+    await app.waitUntil(() => tags().includes(original.toLowerCase()));
+    await app.keyboard.press("mod+x");
+    await enterFolder(app, dest);
+    await app.waitFor("This folder is empty");
+    await app.keyboard.press("mod+v");
+    await app.waitUntil(() => tags().includes(moved.toLowerCase()));
+    await enterFolder(app, source);
+    await app.waitFor("This folder is empty");
+    await app.keyboard.press("mod+z");
+    await app.waitFor("label:item.txt");
+    await app.waitUntil(() => app.texts().some((text) =>
+      text.includes("Copy kept at “" + original + "”") && text.includes(moved) && text.includes("file locked"),
+    ));
+    expect(tags()).toContain(original.toLowerCase());
+    expect(tags()).toContain(moved.toLowerCase());
+    await app.keyboard.press("mod+y");
+    await app.keyboard.press("mod+z");
+    expect(attempts).toBe(1);
   } finally {
     FileSystem.deleteEntries([root]);
   }
@@ -422,7 +735,10 @@ test("resolves copy and move name conflicts with Overwrite, Skip, Keep both, and
 });
 
 test("typing replaces the default new folder name", async () => {
-  const app = await open(APP_ENTRY, DESKTOP);
+  const app = await open(APP_ENTRY, {
+    ...DESKTOP,
+    storage: { "explorer.prefs.v1": JSON.stringify({ newFolderDialog: true }) },
+  });
   await app.waitFor("App.tsx");
   await app.keyboard.press("mod+shift+n");
   await app.waitFor("id:dialog-name-input");
@@ -888,6 +1204,7 @@ test("shows live non-blocking delete progress banner and supports cancelling mid
     await app.waitFor("id:transfer-progress-banner", { state: "gone" });
     await app.waitFor("Deletion cancelled");
     expect(jobCancelled).toBe(true);
+
   } finally {
     FileSystem.deleteEntries([root]);
   }

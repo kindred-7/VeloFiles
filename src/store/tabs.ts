@@ -3,10 +3,12 @@ import type { Point } from "nsh";
 import { batch, context, signal } from "nsh";
 import { DiskTree } from "disk-tree";
 import type { SortDir, SortKey } from "../format";
-import type { GridIconSize, GroupByKey, ViewMode } from "./prefs";
+import { autoCalculateFolderSizes, type GridIconSize, type GroupByKey, type ViewMode } from "./prefs";
 import { createTabsStore, type CreateTabsStoreOptions, type TabsStore } from "./tabsFactory";
 import {
   bumpTrashVersion,
+  createListingRefreshFilter,
+  refreshDriveCapacities,
   refreshGlobalDrives,
   type DiskTreeTabSession,
   type ExplorerTab,
@@ -238,7 +240,29 @@ export function bumpRefreshTick(pane?: PaneId, options?: { invalidateFolderSizes
   currentTabsStore().bumpRefreshTick(pane, options);
 }
 
-/** Refreshes directory listings & drive capacities across all open Explorer windows (e.g. after a file mutation). */
+/** Pass actual entry paths, including both sides of a move. Only active tabs own listings. */
+export function refreshChangedPaths(paths: readonly string[], options?: { refreshDrives?: boolean }) {
+  if (!paths.length) return;
+  if (options?.refreshDrives !== false) void refreshDriveCapacities();
+  const affected = createListingRefreshFilter(paths, autoCalculateFolderSizes());
+  function refreshPane(store: TabsStore, pane: PaneId, path: string) {
+    if (affected(path)) {
+      store.bumpRefreshTick(pane);
+    } else if (store.paneIsGlobalSearch(pane)) {
+      // The search covers other directories too. Leave its underlying folder listing alone.
+      store.bumpGlobalSearchTick(pane);
+    }
+  }
+  batch(() => {
+    for (const store of _tabsStores.values()) {
+      const tab = store.activeTab();
+      refreshPane(store, "left", tab.left.path);
+      if (tab.dualPane) refreshPane(store, "right", tab.right.path);
+    }
+  });
+}
+
+/** Recover from missed watcher events or mutations whose destination is unknown. */
 export function bumpRefreshTickAllWindows() {
   void refreshGlobalDrives();
   batch(() => {

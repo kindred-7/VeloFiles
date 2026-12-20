@@ -1456,7 +1456,21 @@
     "extractingMany": "Extracting %{count} items…",
     "extractedNamedTo": "Extracted “%{name}” to %{dest}",
     "extractedManyTo": "Extracted %{count} items to %{dest}",
-    "noFoldersInView": "No folders in this view"
+    "noFoldersInView": "No folders in this view",
+    "destinationsCommitted": "Processed %{done} of %{total} items. Cleanup is incomplete.",
+    "moveCleanupStopped": "Cross-volume move cleanup stopped. Check “%{source}” and “%{dest}” before continuing. %{error}",
+    "historyBusy": "Undo or redo is in progress. Try again when it finishes.",
+    "sourceCleanupFailed": "Copy kept at “%{dest}”. Check “%{source}” for remaining files before cleaning up. %{error}",
+    "backupCleanupFailed": "Saved “%{dest}”. Could not fully remove the old backup at “%{backup}”. %{error}",
+    "backupRetained": "The previous destination is backed up at “%{backup}”.",
+    "copyUndoUnavailable": "Copies without a verification snapshot cannot be undone (%{count} affected).",
+    "copyUndoChanged": "Could not verify that the copy is unchanged. Undo stopped. Check “%{path}”.",
+    "pathBusy": "Another task is using “%{path}” or a related folder. Operation blocked. Try again when the task finishes.",
+    "trashBusy": "Another task is using the Recycle Bin. Try again when it finishes.",
+    "linkFailed": "Cannot preserve link",
+    "skipLinkItem": "Could not create the link “%{path}”. %{error}\n\nSkip to keep the source and roll back this item (“%{item}”), or cancel the transfer.",
+    "skipLinkOnly": "Could not create the link “%{path}”. %{error}\n\nSkip this link and continue copying other entries, or cancel the transfer.",
+    "skippedLinks": "Skipped links: %{count}"
   },
   "git": {
     "status": {
@@ -1544,6 +1558,27 @@
     "folderNotExist": "Folder “%{name}” does not exist.",
     "destFolderNotExist": "Destination folder “%{name}” does not exist.",
     "destNotDir": "Destination “%{name}” is not a directory.",
-    "imageNotExist": "Image “%{name}” does not exist."
+    "imageNotExist": "Image “%{name}” does not exist.",
+    "restoreBackupFailed": "Could not restore “%{dest}” from backup “%{backup}”. %{error}",
+    "prepareOverwriteFailed": "Could not prepare a backup before replacing “%{path}”. %{error}",
+    "linkFailed": "Could not preserve link “%{path}”. %{error}",
+    "unsupportedLink": "This mount point or reparse point is unsupported.",
+    "copySourceChanged": "The source file or folder “%{path}” changed.",
+    "copyLink": "Cannot copy symbolic link or junction “%{path}”. Copying this item stopped.",
+    "copySpecial": "Cannot copy special file “%{path}”.",
+    "inspectFailed": "Could not inspect “%{path}”. %{error}",
+    "moveEntryChanged": "The source or destination changed.",
+    "moveTreeChanged": "The contents of the source folder changed.",
+    "moveRecordsMissing": "Could not verify the list of moved files.",
+    "verifyFailed": "Could not verify “%{path}”. Undo stopped. %{error}",
+    "verifyReparse": "Cannot verify a reparse point.",
+    "verifySpecial": "Cannot verify a link or special file.",
+    "identityUnavailable": "File identity unavailable.",
+    "changedWhileVerifying": "File changed during verification.",
+    "replacedByDirectory": "File was replaced by a directory.",
+    "recycleUnavailable": "The Recycle Bin is unavailable here. Nothing was permanently deleted.",
+    "recycleTooLarge": "The item exceeds the Recycle Bin limit. Nothing was permanently deleted.",
+    "recycleCancelled": "Moving to the Recycle Bin was cancelled.",
+    "transferCancelled": "Transfer cancelled."
   }
 }

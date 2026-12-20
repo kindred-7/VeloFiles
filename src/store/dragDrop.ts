@@ -7,12 +7,14 @@ import { OsShell } from "os-shell";
 import { internalDropMode } from "./dropMode";
 import { isArchiveView } from "../archivePath";
 import { t } from "../i18n";
+import { reservePaths } from "./pathConflicts";
 import {
   captureActionOrigin,
   dropEntriesToFolder,
   openFolderPathsInTabs,
   pinFolderPaths,
   tagPathsWithColor,
+  showNotice,
 } from "./actions";
 import { invalidateFolderSizesForPaths } from "./folderSizes";
 import { addPathsToShelf, SHELF_DROP_SENTINEL } from "./shelf";
@@ -118,6 +120,7 @@ function targetsForWindow(winId: string): Map<string, RegisteredDropTarget> {
 let activeFileDragWindowId: string | null = null;
 let fileDragWindowBounds: { width: number; height: number } | null = null;
 let externalDragInFlight = false;
+let activeExternalDragDone: Promise<void> | null = null;
 let recentExternalDrag: { paths: Set<string>; finishedAt: number | null } | null = null;
 let measuredTargets: MeasuredDropTarget[] = [];
 let measureGen = 0;
@@ -135,6 +138,21 @@ export function isRecentExternalDragPath(path: string): boolean {
     return false;
   }
   return recentExternalDrag.paths.has(normalizePathKey(path));
+}
+
+/**
+ * When a file dragged out of one VeloFiles window is dropped onto another window
+ * of the same instance, OLE DoDragDrop still holds the outbound write reservation
+ * until the Drop callback returns. Wait for that reservation to settle first.
+ */
+export function waitForExternalDragIfActive(paths: readonly string[]): Promise<void> | null {
+  if (!activeExternalDragDone || !recentExternalDrag || recentExternalDrag.finishedAt !== null) {
+    return null;
+  }
+  if (!paths.some((p) => recentExternalDrag!.paths.has(normalizePathKey(p)))) {
+    return null;
+  }
+  return activeExternalDragDone;
 }
 
 function clearRemeasureTimer() {
@@ -437,6 +455,13 @@ function handoffToExternalFileDrag(paths: string[]) {
   if (externalDragInFlight || paths.length === 0) return;
   if (typeof OsShell.startExternalFileDrag !== "function") return;
 
+  // The receiving application can choose MOVE until the drag loop ends.
+  const release = reservePaths({ write: paths });
+  if (typeof release === "string") {
+    cancelFileDrag();
+    showNotice(release, true);
+    return;
+  }
   externalDragInFlight = true;
   recentExternalDrag = {
     paths: new Set(paths.map(normalizePathKey)),
@@ -444,7 +469,8 @@ function handoffToExternalFileDrag(paths: string[]) {
   };
   cancelFileDrag();
 
-  void Promise.resolve(OsShell.startExternalFileDrag(paths))
+  const done = Promise.resolve()
+    .then(() => OsShell.startExternalFileDrag(paths))
     .then((result) => {
       if (result && !result.cancelled) {
         invalidateFolderSizesForPaths(paths);
@@ -453,11 +479,14 @@ function handoffToExternalFileDrag(paths: string[]) {
     })
     .catch(() => {})
     .finally(() => {
+      release();
       externalDragInFlight = false;
+      if (activeExternalDragDone === done) activeExternalDragDone = null;
       if (recentExternalDrag) {
         recentExternalDrag.finishedAt = Date.now();
       }
     });
+  activeExternalDragDone = done;
 }
 
 export function updateFileDrag(pageX: number, pageY: number, copyMode: boolean, shift = false) {

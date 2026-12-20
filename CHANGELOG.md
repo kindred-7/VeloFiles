@@ -5,6 +5,18 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.6] - 2026-12-21
+
+### Changed
+- **Concurrent operations** — When two windows try to change overlapping paths, the second operation stops and explains which path is busy.
+- **Distribution** — The installer and portable ZIP include the project and font licenses. Releases now require the CI test suites.
+
+### Fixed
+- **Undo copy** — Check the copy and its contents before sending it to the Recycle Bin. Stop if the copy has changed or cannot be verified.
+- **Cross-volume moves** — Verify transfer records before removing source entries. Keep committed copies and report incomplete cleanup.
+- **Windows integration** — During uninstall, clear folder and Win+E commands only if they still point to this installation.
+- **Keyboard shortcuts** — A pending click-to-rename no longer diverts Ctrl+Z to the name editor after a copy.
+
 ## [0.5.5] - 2026-12-18
 
 ### Added

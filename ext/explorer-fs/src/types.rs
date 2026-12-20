@@ -76,13 +76,33 @@ pub struct QuickAccessItem {
     pub path: String,
 }
 
-/// Source and created/moved destination path for one copied or moved entry.
+/// What still needs attention after the destination was committed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum CleanupStage {
+    Source,
+    Backup,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TransferCleanup {
+    pub stage: CleanupStage,
+    /// The previous destination, retained when cleanup failed during an overwrite.
+    pub backup_path: Option<String>,
+    /// Original OS diagnostic, without application-level text.
+    pub detail: String,
+}
+
+/// Source and committed destination for one copied or moved entry.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct TransferPair {
     /// Original path before the operation.
     pub from: String,
     /// Resulting destination path after the operation.
     pub to: String,
+    /// Opaque destination fingerprint. Missing means copy undo must be refused.
+    pub copy_snapshot: Option<String>,
+    /// Present if the destination is valid but cleanup was incomplete. Do not replay the transfer.
+    pub cleanup: Option<TransferCleanup>,
 }
 
 /// Operation to apply to the selected entries.
@@ -108,7 +128,7 @@ pub enum ConflictPolicy {
 /// Outcome up to and including the first failed source.
 #[derive(JsObject)]
 pub struct TransferResult {
-    /// Successfully transferred entries, in input order, with resolved destination names.
+    /// Committed destinations, including cleanup warnings, in input order, with resolved destination names.
     pub completed: Vec<TransferPair>,
     /// First failure, including its source path, if the batch stopped early.
     pub error: Option<String>,
@@ -130,12 +150,21 @@ pub enum TransferJobState {
     Running,
     /// Transfer is paused by user request and waiting to resume or cancel.
     Paused,
-    /// Transfer finished transferring all planned items cleanly.
+    /// All items processed. Check committed pairs for cleanup warnings.
     Done,
     /// Transfer was stopped by a cancellation request.
     Cancelled,
     /// Transfer stopped early due to an I/O or validation error.
     Error,
+}
+
+/// A failed link creation awaiting an explicit skip or cancellation.
+#[derive(Debug, Clone, JsObject)]
+pub struct TransferLinkIssue {
+    pub path: String,
+    pub error: String,
+    /// Skipping a move or overwrite rolls back the entire top-level item.
+    pub skip_item: Option<String>,
 }
 
 /// Live progress and outcome snapshot for an asynchronous transfer job.
@@ -145,9 +174,9 @@ pub struct TransferJobProgress {
     pub job_id: u32,
     /// Current lifecycle state of the job.
     pub state: TransferJobState,
-    /// Total planned bytes across all non-skipped items.
+    /// Estimated copy bytes, excluding same-volume renames. May grow on cross-volume fallback.
     pub total_bytes: f64,
-    /// Bytes copied or moved so far.
+    /// Bytes copied so far. Rename-only jobs report progress via processed_items.
     pub transferred_bytes: f64,
     /// Total number of plan items queued in this job.
     pub total_items: u32,
@@ -155,12 +184,17 @@ pub struct TransferJobProgress {
     pub processed_items: u32,
     /// Display filename of the item currently being transferred.
     pub current_name: String,
-    /// Successfully transferred `(from, to)` pairs so far.
+    /// Committed destinations, including any cleanup warnings.
     pub completed: Vec<TransferPair>,
     /// Destination paths that replaced an existing item via `Overwrite`.
     pub overwritten_destinations: Vec<String>,
     /// Number of items skipped by policy or same-folder move no-op.
     pub skipped_count: u32,
+    /// Exact skipped paths on terminal snapshots. Parallel jobs can finish out of order.
+    pub skipped_sources: Vec<String>,
+    /// Number of nested links explicitly skipped in new copies.
+    pub skipped_links: u32,
+    pub link_issue: Option<TransferLinkIssue>,
     /// Error message when `state` is `Error`.
     pub error: Option<String>,
 }

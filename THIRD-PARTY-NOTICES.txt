@@ -1,0 +1,13 @@
+VeloFiles
+Based on https://github.com/shixiaozhong/VeloFiles
+Copyright (c) 2026 shixiaozhong. See LICENSE for the MIT license.
+Selected file-operation changes through c645fc4 and uninstall hooks from 8839356.
+Independent releases and updates: https://github.com/kindred-7/VeloFiles
+
+Noto Sans SC (NotoSansSC-Variable.ttf)
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+SIL Open Font License 1.1. See licenses/NotoSansSC-OFL.txt.
+Source: https://github.com/google/fonts/tree/main/ofl/notosanssc
+
+DirectX Shader Compiler (dxcompiler.dll)
+See the accompanying dxcompiler.LICENSE-*.txt files.

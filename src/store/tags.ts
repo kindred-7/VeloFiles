@@ -1,5 +1,6 @@
 // Finder-style colored file tags persisted in NSH Storage.
-import type { TransferPair } from "explorer-fs";
+import { FileSystem, type TransferPair } from "explorer-fs";
+import { logWarn } from "../logger";
 import { batch, computed, signal, Storage } from "nsh";
 
 export type TagColor = "red" | "orange" | "yellow" | "green" | "blue" | "purple";
@@ -190,8 +191,25 @@ export function clearTagsUnderPaths(paths: readonly string[]) {
   persistTags(next);
 }
 
+/** Keep tags on surviving source entries as well as on the committed copy. */
+export async function retainedSourceTags(partialMoves: TransferPair[]): Promise<Set<string>> {
+  const roots = partialMoves.map((pair) => normalizeTagKey(pair.from));
+  const paths = Object.entries(_tagMap())
+    .filter(([key]) => roots.some((root) => key === root || key.startsWith(root + "\\")))
+    .map(([, record]) => record.path);
+  if (!paths.length) return new Set();
+  const retained = new Set(paths.map(normalizeTagKey));
+  try {
+    const missing = await FileSystem.confirmedMissingPaths(paths);
+    for (const path of missing) retained.delete(normalizeTagKey(path));
+  } catch (err) {
+    logWarn("tags", "Could not check remaining source tags after a partial move", err);
+  }
+  return retained;
+}
+
 /** Relocate direct and descendant tags using the paths actually returned by the filesystem. */
-export function migrateMovedTags(pairs: TransferPair[]) {
+export function migrateMovedTags(pairs: TransferPair[], retained?: ReadonlySet<string>) {
   const moves = new Map(pairs.map((pair) => [normalizeTagKey(pair.from), pair.to]));
   const current = _tagMap();
   const relocated: { oldKey: string; newKey: string; record: TagEntryRecord }[] = [];
@@ -218,7 +236,7 @@ export function migrateMovedTags(pairs: TransferPair[]) {
 
   const next: Record<string, TagEntryRecord> = { ...current };
   for (const item of relocated) {
-    delete next[item.oldKey];
+    if (!retained?.has(item.oldKey)) delete next[item.oldKey];
   }
   for (const item of relocated) {
     next[item.newKey] = item.record;

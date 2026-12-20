@@ -8,6 +8,7 @@ export {
   allActiveTransfers,
   askArchivePassword,
   beginBackgroundTask,
+  beginOperation,
   cancelActiveTransfer,
   cancelConflictPrompt,
   captureActionOrigin,

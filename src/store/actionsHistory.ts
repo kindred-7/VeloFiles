@@ -1,37 +1,40 @@
 // Undo/Redo history stack, two-phase transactional batch rename, and file/folder creation actions.
+import { childPath, copyVariant, pathConflict, reservePaths } from "./pathConflicts";
 import { batch, signal } from "nsh";
 import { FileSystem, type FileEntry, type TransferPair } from "explorer-fs";
+import { OsShell } from "os-shell";
 import { folderTitleFromPath } from "../format";
 import { localizeNativeError, t } from "../i18n";
 import { isArchiveView } from "../archivePath";
 import { invalidateFolderSizesForPaths } from "./folderSizes";
 import { newFolderDialog } from "./prefs";
-import { migrateMovedTags } from "./tags";
+import { migrateMovedTags, retainedSourceTags } from "./tags";
 import {
   activePane,
-  bumpRefreshTick,
-  bumpRefreshTickAllWindows,
+  bumpTrashVersion,
   isNonDirectoryPath,
   isVirtualView,
   paneState,
   primarySelectedEntry,
+  refreshChangedPaths,
   selectedEntries,
   selectOnly,
   updatePane,
   type PaneId,
 } from "./tabs";
 import {
-  beginBackgroundTask,
+  beginOperation,
   captureActionOrigin,
   currentUi,
-  endBackgroundTask,
   inlineRename,
   inlineRenameDraft,
   openNewFolderDialog,
   setDialogState,
   setInlineRenameState,
+  showCleanupWarnings,
   showNotice,
   type UndoRecord,
+  type WindowActionUi,
 } from "./actionsCore";
 
 const MAX_UNDO_STACK = 50;
@@ -50,11 +53,27 @@ export const redoLabel = () => {
   return s.length > 0 ? s[s.length - 1].label : "";
 };
 
-export function pushUndo(record: UndoRecord) {
+// A committed transfer starts a new history branch even when none of it can be undone.
+export function pushUndo(record: UndoRecord | null) {
   batch(() => {
-    _undoStack.update((stack) => [...stack.slice(-(MAX_UNDO_STACK - 1)), record]);
+    if (record) _undoStack.update((stack) => [...stack.slice(-(MAX_UNDO_STACK - 1)), record]);
     _redoStack.set([]);
   });
+}
+
+export function reversiblePairs(
+  kind: UndoRecord["kind"],
+  pairs: TransferPair[],
+  ui: WindowActionUi,
+): TransferPair[] {
+  const clean = pairs.filter((pair) => !pair.cleanup);
+  if (kind !== "copy") return clean;
+  const withSnapshot = clean.filter((pair) => !!pair.copySnapshot);
+  const count = clean.length - withSnapshot.length;
+  if (count) {
+    showNotice(t("actions.copyUndoUnavailable", { count }), false, ui, { tone: "warning" });
+  }
+  return withSnapshot;
 }
 
 export function historyRecord(kind: UndoRecord["kind"], pairs: TransferPair[]): UndoRecord {
@@ -159,7 +178,13 @@ async function replayPair(
 ): Promise<TransferPair> {
   if (kind === "copy") {
     if (undo) {
-      await FileSystem.deleteEntriesAsync([pair.to]);
+      if (!pair.copySnapshot || !(await FileSystem.matchesCopySnapshot(pair.to, pair.copySnapshot))) {
+        throw new Error(t("actions.copyUndoChanged", { path: pair.to }));
+      }
+      // Never fall back to permanent deletion if the volume cannot recycle this item.
+      if ((await OsShell.trashEntriesAsync([pair.to])) !== 1) {
+        throw new Error(t("actions.copyUndoChanged", { path: pair.to }));
+      }
       return pair;
     }
     const dest = FileSystem.parentDir(pair.to);
@@ -170,14 +195,17 @@ async function replayPair(
   }
   const from = undo ? pair.to : pair.from;
   const to = undo ? pair.from : pair.to;
-  await FileSystem.moveExactAsync(from, to);
-  return pair;
+  const cleanup = await FileSystem.moveExactAsync(from, to);
+  return cleanup ? { ...pair, cleanup } : pair;
 }
 
 let isReplayingHistory = false;
 
 async function replayHistory(direction: "undo" | "redo"): Promise<void> {
-  if (isReplayingHistory) return;
+  if (isReplayingHistory) {
+    showNotice(t("actions.historyBusy"), true);
+    return;
+  }
   const origin = captureActionOrigin();
   const originPane = origin.tabs.activePane();
   const undo = direction === "undo";
@@ -187,16 +215,57 @@ async function replayHistory(direction: "undo" | "redo"): Promise<void> {
   const action = stack[stack.length - 1];
   if (!action) return;
 
+  const from = action.pairs.map((pair) => pair.from);
+  const to = action.pairs.map((pair) => pair.to);
+  // Redo calls transferEntriesAsync, which recomputes the destination from
+  // the source name even if the previous copy had a keep-both suffix.
+  const outputs =
+    action.kind === "copy" && !undo
+      ? action.pairs.map((pair) => {
+          const parent = FileSystem.parentDir(pair.to);
+          return parent ? childPath(parent, folderTitleFromPath(pair.from)) : pair.to;
+        })
+      : [];
+  const release = reservePaths(
+    action.kind !== "copy"
+      ? { write: [...from, ...to] }
+      : undo
+        ? { write: to, trash: "add" }
+        : {
+            read: from,
+            write: outputs.filter((path, i) => path !== from[i]),
+            numbered: outputs.map(copyVariant),
+          },
+  );
+  if (typeof release === "string") {
+    showNotice(release, true, origin.ui);
+    return;
+  }
   isReplayingHistory = true;
   const isAsyncIo = action.kind !== "rename";
-  if (isAsyncIo) beginBackgroundTask();
+  const operation = isAsyncIo
+    ? beginOperation("history", {
+        priority: "foreground",
+        windowId: origin.windowId,
+        label: action.pairs[0]?.to,
+      })
+    : null;
 
   const pending = undo ? action.pairs.slice().reverse() : action.pairs;
   let completed: TransferPair[] = [];
   let remaining: TransferPair[] = [];
   let failure: string | null = null;
+  let moves: TransferPair[] = [];
+  let warnings: TransferPair[] = [];
+  let retained: Set<string> | undefined;
 
   try {
+    if (operation && (!(await operation.ready) || operation.disposed)) return;
+    // Another window may have changed the history while this command waited.
+    if (source()[source().length - 1] !== action) {
+      operation?.finish("cancelled");
+      return;
+    }
     if (action.kind === "rename") {
       try {
         const renameInputs = pending.map((pair) => ({
@@ -214,6 +283,7 @@ async function replayHistory(direction: "undo" | "redo"): Promise<void> {
       for (const pair of pending) {
         try {
           completed.push(await replayPair(action.kind, pair, undo));
+          operation?.report(completed.length, pending.length);
         } catch (err) {
           failure = err instanceof Error ? err.message : String(err);
           break;
@@ -223,31 +293,54 @@ async function replayHistory(direction: "undo" | "redo"): Promise<void> {
         remaining = pending.slice(completed.length);
       }
     }
-  } finally {
-    if (isAsyncIo) endBackgroundTask(failure !== null);
-    isReplayingHistory = false;
-  }
-
-  if (completed.length > 0) {
     if (undo) {
       completed.reverse();
       remaining.reverse();
     }
-    invalidateFolderSizesForPaths(completed.flatMap((pair) => [pair.from, pair.to]));
+    if (action.kind !== "copy") {
+      // History always stores the forward direction. Tags and diagnostics need the actual move.
+      moves = undo ? completed.map((pair) => ({ ...pair, from: pair.to, to: pair.from })) : completed;
+      warnings = moves.filter((pair) => pair.cleanup);
+      const partial = warnings.filter((pair) => pair.cleanup?.stage === "source");
+      if (partial.length) retained = await retainedSourceTags(partial);
+    }
+  } finally {
+    release();
+    operation?.finish(failure !== null || warnings.length > 0 ? "failed" : "completed");
+    isReplayingHistory = false;
+  }
+
+  if (completed.length > 0) {
+    const reversible = reversiblePairs(action.kind, completed, origin.ui);
+    const affectedPaths =
+      action.kind === "copy"
+        ? completed.map((pair) => pair.to)
+        : completed.flatMap((pair) => [pair.from, pair.to]);
+    invalidateFolderSizesForPaths(affectedPaths);
     batch(() => {
-      const next = stack.slice(0, -1);
-      if (remaining.length) next.push(historyRecord(action.kind, remaining));
-      source.set(next);
-      target.update((items) => [
-        ...items.slice(-(MAX_UNDO_STACK - 1)),
-        historyRecord(action.kind, completed),
-      ]);
-      if (action.kind !== "copy") {
-        const moves = undo ? completed.map(({ from, to }) => ({ from: to, to: from })) : completed;
-        migrateMovedTags(moves);
+      let actionRemoved = false;
+      source.update((current) => {
+        const idx = current.lastIndexOf(action);
+        if (idx === -1) return current;
+        actionRemoved = true;
+        const next = current.slice();
+        if (remaining.length) next.splice(idx, 1, historyRecord(action.kind, remaining));
+        else next.splice(idx, 1);
+        return next;
+      });
+      if (reversible.length && actionRemoved) {
+        target.update((items) => [
+          ...items.slice(-(MAX_UNDO_STACK - 1)),
+          historyRecord(action.kind, reversible),
+        ]);
       }
-      if (action.kind !== "copy" || undo) {
-        origin.tabs.removePathsFromSelection(completed.map((pair) => (undo ? pair.to : pair.from)));
+      if (action.kind !== "copy") {
+        migrateMovedTags(moves, retained);
+        origin.tabs.removePathsFromSelection(
+          moves.filter((pair) => pair.cleanup?.stage !== "source").map((pair) => pair.from),
+        );
+      } else if (undo) {
+        origin.tabs.removePathsFromSelection(completed.map((pair) => pair.to));
       }
       if (action.kind === "rename") {
         const nextPaths = completed.map((pair) => (undo ? pair.from : pair.to));
@@ -258,24 +351,28 @@ async function replayHistory(direction: "undo" | "redo"): Promise<void> {
           selectionFocus: nextPaths[0] ?? null,
         }));
       }
-      bumpRefreshTickAllWindows();
+      refreshChangedPaths(affectedPaths, { refreshDrives: action.kind !== "rename" });
+      if (action.kind === "copy" && undo) bumpTrashVersion();
     });
   }
 
-  if (failure !== null) {
+  if (warnings.length) {
+    const extra = failure !== null ? [localizeNativeError(failure)] : [];
+    showCleanupWarnings(warnings, completed.length, pending.length, origin.ui, extra);
+  } else if (failure !== null) {
     showNotice(
       undo
         ? t("actions.undoFailed", {
             action: action.label,
             done: completed.length,
             total: pending.length,
-            error: failure,
+            error: localizeNativeError(failure),
           })
         : t("actions.redoFailed", {
             action: action.label,
             done: completed.length,
             total: pending.length,
-            error: failure,
+            error: localizeNativeError(failure),
           }),
       true,
       origin.ui,
@@ -306,6 +403,8 @@ export function createFolder(name: string): string | null {
     if (isNonDirectoryPath(curPath)) {
       return t("actions.cannotCreateInView");
     }
+    const conflict = pathConflict({ write: [childPath(curPath, name.trim())] });
+    if (conflict) return conflict;
     const created = FileSystem.createDir(curPath, name);
     invalidateFolderSizesForPaths([created]);
     batch(() => {
@@ -316,7 +415,7 @@ export function createFolder(name: string): string | null {
         selectionAnchor: created,
         selectionFocus: created,
       }));
-      bumpRefreshTick();
+      refreshChangedPaths([created], { refreshDrives: false });
     });
     return null;
   } catch (err) {
@@ -327,12 +426,15 @@ export function createFolder(name: string): string | null {
 export function createFile(name: string): string | null {
   try {
     const pane = activePane();
-    const created = FileSystem.createFile(paneState(pane).path, name);
+    const parent = paneState(pane).path;
+    const conflict = pathConflict({ write: [childPath(parent, name.trim())] });
+    if (conflict) return conflict;
+    const created = FileSystem.createFile(parent, name);
     invalidateFolderSizesForPaths([created]);
     batch(() => {
       setDialogState(null);
       updatePane(pane, (p) => ({ ...p, selectedPaths: [created] }));
-      bumpRefreshTick();
+      refreshChangedPaths([created], { refreshDrives: false });
     });
     return null;
   } catch (err) {
@@ -354,6 +456,8 @@ export async function createFolderAndRename(): Promise<void> {
     );
     let name = base;
     for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${base} (${n})`;
+    const busy = pathConflict({ write: [childPath(curPath, name)] });
+    if (busy) return showNotice(busy, true);
     const created = FileSystem.createDir(curPath, name);
     invalidateFolderSizesForPaths([created]);
     batch(() => {
@@ -364,7 +468,7 @@ export async function createFolderAndRename(): Promise<void> {
         selectionAnchor: created,
         selectionFocus: created,
       }));
-      bumpRefreshTick();
+      refreshChangedPaths([created], { refreshDrives: false });
     });
     const [entry] = await FileSystem.statEntries([created]);
     if (entry) startInlineRename(entry, pane);
@@ -381,6 +485,11 @@ export function newFolderAction(): void {
   void createFolderAndRename();
 }
 
+function renamePaths(entry: FileEntry, name: string) {
+  const parent = FileSystem.parentDir(entry.path);
+  return parent ? [entry.path, childPath(parent, name.trim())] : [entry.path];
+}
+
 export function renameEntry(
   entry: FileEntry,
   newName: string,
@@ -388,14 +497,18 @@ export function renameEntry(
 ): string | null {
   try {
     const pane = targetPane ?? activePane();
+    const conflict = pathConflict({ write: renamePaths(entry, newName) });
+    if (conflict) return conflict;
     const renamed = FileSystem.renameEntry(entry.path, newName);
-    if (renamed !== entry.path) {
-      const pairs = [{ from: entry.path, to: renamed }];
-      invalidateFolderSizesForPaths([entry.path, renamed]);
-      migrateMovedTags(pairs);
-      pushUndo(historyRecord("rename", pairs));
-    }
     batch(() => {
+      if (renamed !== entry.path) {
+        const pairs = [{ from: entry.path, to: renamed }];
+        const affectedPaths = [entry.path, renamed];
+        invalidateFolderSizesForPaths(affectedPaths);
+        migrateMovedTags(pairs);
+        pushUndo(historyRecord("rename", pairs));
+        refreshChangedPaths(affectedPaths, { refreshDrives: false });
+      }
       setDialogState(null);
       updatePane(pane, (p) => ({
         ...p,
@@ -403,7 +516,6 @@ export function renameEntry(
         selectionAnchor: renamed,
         selectionFocus: renamed,
       }));
-      bumpRefreshTick();
     });
     return null;
   } catch (err) {
@@ -419,15 +531,20 @@ export function batchRenameEntries(renames: { entry: FileEntry; newName: string 
   }
   try {
     const pane = activePane();
+    const conflict = pathConflict({
+      write: changing.flatMap((r) => renamePaths(r.entry, r.newName)),
+    });
+    if (conflict) return conflict;
     const pairs = executeTwoPhaseRenames(
       changing.map((r) => ({ from: r.entry.path, toName: r.newName })),
     );
     const pairMap = new Map(pairs.map((p) => [p.from.toLowerCase(), p.to]));
     const nextPaths = renames.map((r) => pairMap.get(r.entry.path.toLowerCase()) ?? r.entry.path);
-    invalidateFolderSizesForPaths(pairs.flatMap((p) => [p.from, p.to]));
-    migrateMovedTags(pairs);
-    pushUndo(historyRecord("rename", pairs));
+    const affectedPaths = pairs.flatMap((p) => [p.from, p.to]);
     batch(() => {
+      invalidateFolderSizesForPaths(affectedPaths);
+      migrateMovedTags(pairs);
+      pushUndo(historyRecord("rename", pairs));
       setDialogState(null);
       updatePane(pane, (p) => ({
         ...p,
@@ -435,7 +552,7 @@ export function batchRenameEntries(renames: { entry: FileEntry; newName: string 
         selectionAnchor: nextPaths[0] ?? null,
         selectionFocus: nextPaths[0] ?? null,
       }));
-      bumpRefreshTick();
+      refreshChangedPaths(affectedPaths, { refreshDrives: false });
     });
     showNotice(
       pairs.length === 1

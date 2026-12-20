@@ -56,8 +56,39 @@ function Resolve-IsccExecutable([string]$ExplicitPath) {
   return $null
 }
 
+function Add-ExplorerCleanup([string]$IssPath) {
+  $source = [IO.File]::ReadAllText($IssPath)
+  $anchor = 'procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);'
+  $guard = 'if CurUninstallStep <> usUninstall then'
+  if (!$source.Contains($anchor) -or !$source.Contains($guard) -or
+      !$source.Contains('function NshProgram(') -or !$source.Contains('recursesubdirs')) {
+    throw "Unexpected NSH installer template in $IssPath"
+  }
+  $helper = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'restore-explorer.iss'))
+  $hooks = @(
+    'if CurUninstallStep = usUninstall then'
+    '  begin'
+    '    VeloFilesRestoreExplorer(False);'
+    '  end;'
+    '  if CurUninstallStep = usPostUninstall then'
+    '  begin'
+    '    VeloFilesRestoreExplorer(True);'
+    '  end;'
+    "  $guard"
+  ) -join [Environment]::NewLine
+  $source = $source.Replace($anchor, $helper + $anchor).Replace($guard, $hooks)
+  [IO.File]::WriteAllText($IssPath, $source, [Text.UTF8Encoding]::new($true))
+}
+
+# The isolated installer test reuses compiler discovery.
+if ($MyInvocation.InvocationName -eq '.') { return }
+
 Push-Location $repoRoot
 try {
+  $cliVersion = & nsh --version
+  if ($LASTEXITCODE -or $cliVersion -notmatch '^nsh 0\.10\.1(?:\s|$)') {
+    Write-Warning "The Windows drag-and-drop patch targets NSH CLI 0.10.1 and may not apply with $cliVersion."
+  }
   & "$PSScriptRoot/prepare-nsh-windows.ps1"
   if (-not $SkipServiceBuild) {
     Write-Host "[1/5] Building VeloFilesIndexService (release)..."
@@ -91,10 +122,20 @@ try {
   if (-not (Test-Path -LiteralPath $stageDir -PathType Container)) {
     throw "Expected packaged directory at '$stageDir'."
   }
+  $appBytes = [IO.File]::ReadAllBytes((Join-Path $stageDir 'VeloFiles.exe'))
+  if (![Text.Encoding]::ASCII.GetString($appBytes).Contains('application/x-velofiles-move')) {
+    throw "The Windows executable is missing the VeloFiles OLE drag-and-drop adapter."
+  }
 
   Write-Host "[3/5] Bundling VeloFilesIndexService.exe into VeloFiles directory..."
   $bundledService = Join-Path $stageDir "VeloFilesIndexService.exe"
   Copy-Item -LiteralPath $serviceSrc -Destination $bundledService -Force
+
+  $notices = @("LICENSE", "THIRD-PARTY-NOTICES.txt", "licenses/NotoSansSC-OFL.txt")
+  New-Item -ItemType Directory -Path (Join-Path $stageDir "licenses") -Force | Out-Null
+  foreach ($notice in $notices) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot $notice) -Destination (Join-Path $stageDir $notice) -Force
+  }
 
   Write-Host "[4/5] Rebuilding portable ZIP with bundled service binary..."
   $zipPath = Join-Path $resolvedOutDir "VeloFiles.zip"
@@ -111,15 +152,11 @@ try {
 
   $zipArchive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
   try {
-    $hasServiceEntry = $false
-    foreach ($entry in $zipArchive.Entries) {
-      if ($entry.FullName -replace '\\', '/' -eq "VeloFiles/VeloFilesIndexService.exe") {
-        $hasServiceEntry = $true
-        break
+    $entries = $zipArchive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }
+    foreach ($required in ($notices + 'VeloFilesIndexService.exe')) {
+      if ("VeloFiles/$required" -notin $entries) {
+        throw "Verification failed: VeloFiles/$required missing from '$zipPath'."
       }
-    }
-    if (-not $hasServiceEntry) {
-      throw "Verification failed: VeloFiles/VeloFilesIndexService.exe missing from '$zipPath'."
     }
   } finally {
     $zipArchive.Dispose()
@@ -131,6 +168,7 @@ try {
     $iscc = Resolve-IsccExecutable $IsccPath
     if ($null -ne $iscc -and (Test-Path -LiteralPath $issPath -PathType Leaf)) {
       Write-Host "[5/5] Compiling Inno Setup installer using '$iscc'..."
+      Add-ExplorerCleanup $issPath
       & $iscc "/O$resolvedOutDir" $issPath
       if ($LASTEXITCODE -ne 0) {
         throw "ISCC.exe failed (exit code $LASTEXITCODE)."

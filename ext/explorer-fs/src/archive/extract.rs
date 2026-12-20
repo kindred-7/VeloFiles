@@ -30,47 +30,6 @@ const ZIP_PARALLEL_MIN_BYTES: u64 = 4 * 1024 * 1024;
 const ZIP_PARALLEL_MAX_WORKERS: usize = 8;
 const NATIVE_7Z_MIN_BYTES: u64 = 4 * 1024 * 1024;
 
-fn unique_destination_reserved(
-    dest_dir: &Path,
-    name: &str,
-    reserved: &HashSet<String>,
-) -> PathBuf {
-    let is_taken = |p: &Path| {
-        p.exists() || reserved.contains(&p.to_string_lossy().to_ascii_lowercase())
-    };
-    let initial = dest_dir.join(name);
-    if !is_taken(&initial) {
-        return initial;
-    }
-    let path = Path::new(name);
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
-    let ext = path.extension().and_then(|e| e.to_str());
-
-    for n in 1u64.. {
-        let candidate_name = match ext {
-            Some(e) if !e.is_empty() => {
-                if n == 1 {
-                    format!("{stem} - Copy.{e}")
-                } else {
-                    format!("{stem} - Copy ({n}).{e}")
-                }
-            }
-            _ => {
-                if n == 1 {
-                    format!("{name} - Copy")
-                } else {
-                    format!("{name} - Copy ({n})")
-                }
-            }
-        };
-        let candidate = dest_dir.join(candidate_name);
-        if !is_taken(&candidate) {
-            return candidate;
-        }
-    }
-    dest_dir.join(format!("{name} - Copy"))
-}
-
 #[derive(Debug, Clone)]
 pub(super) struct ExtractConflictResolver {
     by_rel: HashMap<String, ConflictPolicy>,
@@ -124,7 +83,7 @@ impl ExtractConflictResolver {
         ctx: &ArchiveProgressCtx,
         dir_cache: &mut DirCache,
     ) -> Result<Option<PathBuf>, ArchiveStop> {
-        let Ok(meta) = fs::symlink_metadata(out_path) else {
+        let Some(meta) = crate::ops::entry_metadata(out_path).map_err(|e| ctx.wrap_err(e))? else {
             return Ok(Some(out_path.to_path_buf()));
         };
 
@@ -136,7 +95,9 @@ impl ExtractConflictResolver {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("file");
-                Ok(Some(crate::ops::unique_destination(parent, name)))
+                crate::ops::unique_destination(parent, name, None)
+                    .map(Some)
+                    .map_err(|e| ctx.wrap_err(e))
             }
             ConflictPolicy::Overwrite => {
                 if meta.is_dir() {
@@ -673,7 +634,7 @@ fn extract_zip(
 
         let policy = resolver.policy_for(&rel_norm);
         let out_key = out_path.to_string_lossy().to_ascii_lowercase();
-        let exists_on_disk = fs::symlink_metadata(&out_path).ok();
+        let exists_on_disk = crate::ops::entry_metadata(&out_path).map_err(|e| ctx.wrap_err(e))?;
         let already_planned = reserved_paths.contains(&out_key);
 
         let final_path = if exists_on_disk.is_some() || already_planned {
@@ -689,7 +650,8 @@ fn extract_zip(
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("file");
-                    unique_destination_reserved(parent, name, &reserved_paths)
+                    crate::ops::unique_destination(parent, name, Some(&reserved_paths))
+                        .map_err(|e| ctx.wrap_err(e))?
                 }
                 ConflictPolicy::Overwrite => {
                     if let Some(meta) = exists_on_disk

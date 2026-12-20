@@ -25,6 +25,8 @@ English · [简体中文](README.zh-CN.md)
 
 > A personal fork of [`shixiaozhong/VeloFiles`](https://github.com/shixiaozhong/VeloFiles). Releases and the in-app update channel are maintained independently in this repository; see the upstream repository for the original project.
 
+> **Installation compatibility** This fork shares the upstream application ID and index service name. Side-by-side installations are unsupported. Before switching, restore File Explorer associations in the old version, back up your settings and uninstall it. Portable builds may also share settings and the service.
+
 ## Features
 
 ### 🗂️ Tabbed Workspace, Dual Pane & File Shelf
@@ -116,10 +118,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 ### Prerequisites
 - **Windows 10 / 11 (x64)**
 - **Rust toolchain** (`rustup` / `cargo`, MSVC target)
-- **NSH CLI** (`nsh 0.10.0+`):
-  ```powershell
-  irm https://nsh.dev/install.ps1 | iex
-  ```
+- **NSH CLI** Use [v0.10.1](https://github.com/longbridge/nsh/releases/tag/v0.10.1). The Windows drag-and-drop patch targets this version. Check `nsh --version` before packaging.
 - *(Optional)* **Inno Setup 6** (`iscc`) for building the Windows `.exe` installer
 
 ### Build & Run

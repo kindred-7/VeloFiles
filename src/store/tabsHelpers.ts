@@ -74,6 +74,56 @@ export function normalizePathKey(path: string): string {
   return path.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
 }
 
+/** Index changed entries and their parent directories once for all visible panes. */
+export function createListingRefreshFilter(paths: readonly string[], includeAncestors = false) {
+  const changed = new Set<string>();
+  const parents = new Set<string>();
+  for (const path of paths) {
+    const key = normalizePathKey(path);
+    if (!key || changed.has(key)) continue;
+    changed.add(key);
+    let split = key.lastIndexOf("\\");
+    while (split > 0) {
+      const parent = key.slice(0, split);
+      if (parents.has(parent)) break;
+      parents.add(parent);
+      // Automatic folder size calculation also needs to revisit cached ancestor totals.
+      if (!includeAncestors) break;
+      split = key.lastIndexOf("\\", split - 1);
+    }
+  }
+
+  // Walk path components so moving "src" leaves "src-old" alone.
+  function inChangedTree(key: string): boolean {
+    while (key) {
+      if (changed.has(key)) return true;
+      const split = key.lastIndexOf("\\");
+      if (split <= 0) break;
+      key = key.slice(0, split);
+    }
+    return false;
+  }
+
+  function affected(path: string): boolean {
+    const key = normalizePathKey(path);
+    return parents.has(key) || inChangedTree(key);
+  }
+
+  const tagMatches = new Map<string, boolean>();
+  return (path: string): boolean => {
+    if (isVirtualView(path) || isLinuxView(path)) return false;
+    const archive = parseArchiveViewPath(path);
+    if (archive) return inChangedTree(normalizePathKey(archive.archivePath));
+    const color = tagColorFromPath(path);
+    if (!color) return affected(path);
+    // Tag membership has its own signal. A tagged item's metadata can change independently.
+    if (!tagMatches.has(color)) {
+      tagMatches.set(color, taggedPathsForColor(color).some(affected));
+    }
+    return tagMatches.get(color) === true;
+  };
+}
+
 /** Returns true when two paths refer to the same item regardless of slash style or Windows casing. */
 export function pathsEqual(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false;
@@ -458,6 +508,11 @@ export function refreshGlobalCloudAndWsl(minIntervalMs = 0): Promise<void> {
 
 export function refreshGlobalDrives(minIntervalMs = 0): Promise<DriveInfo[]> {
   void refreshGlobalCloudAndWsl(minIntervalMs);
+  return refreshDriveCapacities(minIntervalMs);
+}
+
+/** File mutations can change free space without changing cloud accounts or WSL distributions. */
+export function refreshDriveCapacities(minIntervalMs = 0): Promise<DriveInfo[]> {
   if (_drivesRefreshInFlight) {
     if (minIntervalMs === 0) {
       _drivesRefreshQueued = true;
@@ -482,7 +537,7 @@ export function refreshGlobalDrives(minIntervalMs = 0): Promise<DriveInfo[]> {
         _drivesRefreshInFlight = null;
         if (_drivesRefreshQueued) {
           _drivesRefreshQueued = false;
-          void refreshGlobalDrives(0);
+          void refreshDriveCapacities(0);
         }
       }
     });

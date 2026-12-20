@@ -287,8 +287,13 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     },
   );
 
-  const _leftGlobalRetryTick = signal(0);
-  const _rightGlobalRetryTick = signal(0);
+  const _leftGlobalSearchTick = signal(0);
+  const _rightGlobalSearchTick = signal(0);
+  function bumpGlobalSearchTick(pane: PaneId) {
+    const tick = pane === "left" ? _leftGlobalSearchTick : _rightGlobalSearchTick;
+    tick.update((n) => n + 1);
+  }
+
   let leftGlobalRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let rightGlobalRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -306,13 +311,13 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
           if (leftGlobalRetryTimer) clearTimeout(leftGlobalRetryTimer);
           leftGlobalRetryTimer = setTimeout(() => {
             leftGlobalRetryTimer = null;
-            if (!disposed) _leftGlobalRetryTick.update((n) => n + 1);
+            if (!disposed) bumpGlobalSearchTick("left");
           }, 450);
         } else {
           if (rightGlobalRetryTimer) clearTimeout(rightGlobalRetryTimer);
           rightGlobalRetryTimer = setTimeout(() => {
             rightGlobalRetryTimer = null;
-            if (!disposed) _rightGlobalRetryTick.update((n) => n + 1);
+            if (!disposed) bumpGlobalSearchTick("right");
           }, 450);
         }
       },
@@ -323,7 +328,7 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     const left = activeTab().left;
     const q = left.searchQuery.trim();
     if (!quickSearchEnabled() || left.searchScope !== "global" || !q) return undefined;
-    return `${q}\0${left.path}\0${_leftRefreshTick()}\0${_leftGlobalRetryTick()}`;
+    return `${q}\0${left.path}\0${_leftRefreshTick()}\0${_leftGlobalSearchTick()}`;
   });
 
   const _leftGlobalSearch = resource(
@@ -341,7 +346,7 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     if (!tab.dualPane || !quickSearchEnabled() || right.searchScope !== "global" || !q) {
       return undefined;
     }
-    return `${q}\0${right.path}\0${_rightRefreshTick()}\0${_rightGlobalRetryTick()}`;
+    return `${q}\0${right.path}\0${_rightRefreshTick()}\0${_rightGlobalSearchTick()}`;
   });
 
   const _rightGlobalSearch = resource(
@@ -499,22 +504,18 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
 
   function bumpRefreshTick(pane?: PaneId, options?: { invalidateFolderSizes?: boolean }) {
     const tab = activeTab();
-    const wipeSizes = options?.invalidateFolderSizes === true;
+    function refreshPane(side: PaneId) {
+      const path = tab[side].path;
+      if (!isNonDirectoryPath(path)) {
+        if (options?.invalidateFolderSizes) invalidateFolderSizesForDir(path);
+        invalidateGitStatusForDir(path, { listingWillReload: true });
+      }
+      const tick = side === "left" ? _leftRefreshTick : _rightRefreshTick;
+      tick.update((n) => n + 1);
+    }
     batch(() => {
-      if (pane !== "right") {
-        if (!isNonDirectoryPath(tab.left.path)) {
-          if (wipeSizes) invalidateFolderSizesForDir(tab.left.path);
-          invalidateGitStatusForDir(tab.left.path);
-        }
-        _leftRefreshTick.update((n) => n + 1);
-      }
-      if (pane !== "left") {
-        if (!isNonDirectoryPath(tab.right.path)) {
-          if (wipeSizes) invalidateFolderSizesForDir(tab.right.path);
-          invalidateGitStatusForDir(tab.right.path);
-        }
-        _rightRefreshTick.update((n) => n + 1);
-      }
+      if (pane !== "right") refreshPane("left");
+      if (tab.dualPane && pane !== "left") refreshPane("right");
     });
   }
 
@@ -1606,6 +1607,7 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     updateActiveTab,
     updatePane,
     bumpRefreshTick,
+    bumpGlobalSearchTick,
     setActivePane,
     switchActivePane,
     swapDualPanes,

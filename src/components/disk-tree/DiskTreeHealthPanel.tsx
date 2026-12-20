@@ -1,3 +1,4 @@
+import { pathConflict } from "../../store/pathConflicts";
 // Zero-I/O Smart Space Health advisor built over DiskArena (dev caches, old installers, extracted archives, dumps/logs).
 import { computed, effect, List, signal, View } from "nsh";
 import { AlertDialog, Button as BaseButton } from "nsh/base";
@@ -164,6 +165,11 @@ export function DiskTreeHealthPanel(props: {
       : selectionStats().bytes;
     if (targets.length === 0) return;
 
+    const conflict = pathConflict({ write: targets, trash: permanent ? undefined : "add" });
+    if (conflict) {
+      props.onStatusMsg(conflict);
+      return;
+    }
     busyDelete.set(true);
     void (async () => {
       let failed = false;
@@ -187,7 +193,7 @@ export function DiskTreeHealthPanel(props: {
         const label = targets.length === 1 ? targets[0].split(/[\\/]/).pop() : undefined;
         let deletedPermanently = permanent;
         let cancelled = false;
-        let removedPaths = targets;
+        let removedPaths: string[] = [];
 
         let deleteErr: string | null = null;
         props.onSelfMutation?.();
@@ -199,11 +205,11 @@ export function DiskTreeHealthPanel(props: {
         } else {
           const trashRes = await runTrashJob(targets, label);
           cancelled = trashRes.cancelled;
+          removedPaths = trashRes.removedTopLevel;
           if (trashRes.error) {
             const fallback = parseRecycleFallbackError(trashRes.error);
             if (!fallback) {
               deleteErr = trashRes.error;
-              removedPaths = [];
             } else {
               const allowPerm = await promptPermanentDeleteFallback(
                 fallback,

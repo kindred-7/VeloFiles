@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { localizeNativeError, setLocale } from "../i18n";
 import { FileSystem, type FileEntry } from "explorer-fs";
 import {
   getAvailableDiskTreeWorkerPresets,
@@ -13,6 +14,7 @@ import {
 } from "./prefs";
 import {
   activeTransfersForWindow,
+  askArchivePassword,
   askConflictResolution,
   createWindowActionUi,
   dismissToast,
@@ -25,11 +27,27 @@ import {
   upsertActiveTransfer,
   type ActiveTransferProgress,
 } from "./actionsCore";
+import {
+  blockingTaskCount,
+  clearFinishedTasks,
+  finishedTasks,
+  getBackgroundTask,
+  inlineTasks,
+  registerTask,
+  taskSettingsReady,
+} from "./backgroundTasks";
+import { createTaskScheduler, MAX_TASKS } from "./taskScheduler";
+import { reversiblePairs } from "./actionsHistory";
 import { openExplorerWindow, openWindows, removeExplorerWindow } from "./windows";
 import {
+  archiveViewPath,
+  createListingRefreshFilter,
   createTabsStore,
   loadPaneListing,
+  makePane,
+  makeTab,
   moveTabToWindow,
+  refreshChangedPaths,
   registerTabsStore,
   unregisterTabsStore,
 } from "./tabs";
@@ -43,8 +61,11 @@ import {
 import {
   clearTagsOnPaths,
   clearTagsUnderPaths,
+  migrateMovedTags,
+  retainedSourceTags,
   tagCounts,
   taggedPathsForColor,
+  tagViewPath,
   toggleTagOnPaths,
 } from "./tags";
 
@@ -332,6 +353,68 @@ test("defaults Downloads folder to Group by Date modified and Sort by Date modif
   expect(groupByForPath(downloadsPath)).toBe("modified");
 });
 
+test("refreshes only affected visible panes across windows, including both sides of a move", () => {
+  const calls: string[] = [];
+  function register(id: string, left: string, right: string, dualPane: boolean) {
+    const store = createTabsStore({
+      windowId: id,
+      initialTab: { ...makeTab(left), right: makePane(right), dualPane },
+      skipSessionRestore: true,
+    });
+    store.bumpRefreshTick = (pane) => { calls.push(id + ":" + pane); };
+    store.bumpGlobalSearchTick = (pane) => { calls.push(id + ":search-" + pane); };
+    registerTabsStore(id, store);
+    return store;
+  }
+  const first = register("split", "C:\\source", "D:\\target", true);
+  const second = register("single", "d:/TARGET/", "D:\\target", false);
+  const other = register("other", "C:\\source-old", "C:\\source\\dir\\nested", true);
+  const refresh = (paths: string[]) => refreshChangedPaths(paths, { refreshDrives: false });
+  try {
+    refresh(["D:\\target\\file.txt", "d:/target/file.txt", "d:/target/other.txt"]);
+    expect(calls).toEqual(["split:right", "single:left"]);
+    calls.length = 0;
+    refresh(["C:\\source\\dir", "D:\\target\\dir"]);
+    expect(calls).toEqual(["split:left", "split:right", "single:left", "other:right"]);
+    calls.length = 0;
+    second.openNewTab("C:\\unrelated");
+    other.paneIsGlobalSearch = (pane) => pane === "left";
+    refresh([]);
+    expect(calls).toEqual([]);
+    refresh(["D:\\target\\file.txt"]);
+    expect(calls).toEqual(["split:right", "other:search-left"]);
+  } finally {
+    for (const store of [first, second, other]) unregisterTabsStore(store.windowId, store);
+  }
+});
+
+test("matches roots, UNC paths, archives and tagged entries without refreshing unrelated views", () => {
+  const tagged = "C:\\refresh-" + Date.now() + "\\item.txt";
+  try {
+    toggleTagOnPaths([tagged], "red");
+    const affected = createListingRefreshFilter([
+      "C:\\root.txt", "\\\\Server\\Share\\folder", "C:\\Data\\project", tagged,
+    ]);
+    expect(affected("c:/")).toBe(true);
+    const deep = ["C:\\Data\\nested\\file.txt"];
+    expect(createListingRefreshFilter(deep)("C:\\Data")).toBe(false);
+    expect(createListingRefreshFilter(deep, true)("C:\\Data")).toBe(true);
+    expect(createListingRefreshFilter(deep, true)("C:\\Data\\sibling")).toBe(false);
+    expect(affected("//server/share/")).toBe(true);
+    expect(affected("\\\\server\\share\\folder\\inside")).toBe(true);
+    expect(affected("\\\\server\\share\\folder2")).toBe(false);
+    expect(affected(archiveViewPath("c:/data/project/test.zip", "inside"))).toBe(true);
+    expect(affected(archiveViewPath("C:\\Data\\other.zip"))).toBe(false);
+    expect(affected(tagViewPath("red"))).toBe(true);
+    expect(createListingRefreshFilter(["Z:\\unrelated-" + Date.now()])(tagViewPath("red"))).toBe(false);
+    for (const view of ["home://", "trash://", "settings://", "linux://", "disktree://C:\\Data"]) {
+      expect(affected(view)).toBe(false);
+    }
+  } finally {
+    clearTagsOnPaths([tagged]);
+  }
+});
+
 test("no-op clearSelection and selection changes never re-trigger folder listing fetches", async () => {
   const curDir = FileSystem.currentDir();
   const emptyDir = FileSystem.createDir(`${curDir}\\.nsh`, `empty-click-test-${Date.now()}`);
@@ -369,6 +452,76 @@ test("no-op clearSelection and selection changes never re-trigger folder listing
   } finally {
     store.dispose();
     FileSystem.deleteEntries([emptyDir]);
+  }
+});
+
+test("copy history excludes unverifiable items and distinguishes them from committed moves", () => {
+  const ui = createWindowActionUi();
+  const plain = { from: "a", to: "b" };
+  const verified = { from: "c", to: "d", copySnapshot: "digest" };
+  const partial = { from: "e", to: "f", cleanup: { stage: "source" as const, detail: "locked" } };
+  try {
+    expect(reversiblePairs("move", [plain, partial], ui)).toEqual([plain]);
+    expect(ui.toasts().length).toBe(0);
+    expect(reversiblePairs("copy", [plain, verified], ui)).toEqual([verified]);
+    expect(ui.toasts()[0].tone).toBe("warning");
+    expect(ui.toasts()[0].message).toContain("1");
+    expect(reversiblePairs("copy", [plain], ui)).toEqual([]);
+  } finally {
+    for (const toast of ui.toasts()) dismissToast(toast.id, ui);
+  }
+});
+
+test("a partial move keeps tags on surviving source entries and the committed copy", async () => {
+  const root = FileSystem.createDir(FileSystem.currentDir() + "\\.nsh", "partial-tags-" + Date.now());
+  const from = FileSystem.createDir(root, "source");
+  const to = FileSystem.createDir(root, "copy");
+  const remaining = FileSystem.createFile(from, "locked.txt");
+  const removed = FileSystem.createFile(from, "removed.txt");
+  const pairs = [{ from, to }];
+  try {
+    toggleTagOnPaths([remaining, removed], "red");
+    FileSystem.copyEntries([remaining, removed], to);
+    FileSystem.deleteEntries([removed]);
+    migrateMovedTags(pairs, await retainedSourceTags(pairs));
+    const tagged = taggedPathsForColor("red");
+    expect(tagged).toContain(remaining);
+    expect(tagged).not.toContain(removed);
+    expect(tagged).toContain(to + "\\locked.txt");
+    expect(tagged).toContain(to + "\\removed.txt");
+  } finally {
+    clearTagsUnderPaths([root]);
+    FileSystem.deleteEntries([root]);
+  }
+});
+
+test("localizes nested recovery and undo errors without dropping recovery paths", () => {
+  setLocale("zh-CN");
+  try {
+    const message = localizeNativeError(
+      "“source”: Transfer cancelled. Could not restore “dest” from backup “saved”: denied",
+    );
+    expect(message).toContain("已取消传输");
+    expect(message).toContain("备份“saved”");
+    expect(message).toContain("“dest”");
+    expect(message).toContain("denied");
+    const rollback = localizeNativeError(
+      "Cannot copy special file “pipe”. Could not restore “dest” from backup “saved”: Destination “dest” already exists.",
+    );
+    expect(rollback).toContain("无法复制特殊文件“pipe”。");
+    expect(rollback).toContain("备份“saved”");
+    expect(rollback).toContain("目标“dest”已存在。");
+    expect(localizeNativeError("Could not verify “copy”: File changed during verification"))
+      .toContain("验证期间文件发生了变化");
+    expect(localizeNativeError("RECYCLE_TOO_LARGE:123")).toContain("回收站容量");
+    expect(localizeNativeError("RECYCLE_UNAVAILABLE: unavailable")).toContain("未执行永久删除");
+    expect(localizeNativeError("Cannot copy special file “pipe”.")).toContain("特殊文件");
+    expect(localizeNativeError("Could not preserve link “logs”: Unsupported mount point"))
+      .toContain("不支持复制此挂载点或重解析点");
+    expect(localizeNativeError("“src”: Cannot copy symbolic link or junction “link”. The link target was not traversed."))
+      .toContain("目录联接“link”");
+  } finally {
+    setLocale(null);
   }
 });
 
@@ -558,5 +711,238 @@ test("dynamically scales and deduplicates DiskTree worker presets across CPU cor
       expect(w).toBeLessThanOrEqual(cpus);
       prev = w;
     }
+  }
+});
+
+test("tracks task handles independently and releases each native job once", () => {
+  const before = blockingTaskCount();
+  const events: string[] = [];
+  const transfer = registerTask("move", {
+    hidden: true,
+    blocksQuit: true,
+    pause: () => events.push("pause"),
+    resume: () => events.push("resume"),
+    cancel: () => events.push("cancel"),
+    release: () => events.push("release"),
+  });
+  const scan = registerTask("gitStatus");
+  try {
+    expect(blockingTaskCount()).toBe(before + 1);
+    transfer.pause?.();
+    transfer.pause?.();
+    transfer.resume?.();
+    transfer.cancel?.();
+    transfer.report(2, 4, false);
+    expect(transfer.progress).toBe(0.5);
+    expect(transfer.status).toBe("cancelling");
+    expect(scan.status).toBe("running");
+    transfer.dispose();
+    transfer.finish("completed");
+    expect(transfer.status).toBe("cancelled");
+    expect(events).toEqual(["pause", "resume", "cancel", "release"]);
+    expect(blockingTaskCount()).toBe(before);
+  } finally {
+    transfer.dispose();
+    scan.dispose();
+  }
+});
+
+test("index monitoring and updates stay out of the bottom task bar", async () => {
+  await taskSettingsReady;
+  const before = inlineTasks().length;
+  const results = finishedTasks().length;
+  const visibleIds = () => inlineTasks().map((task) => task.id);
+  const original = visibleIds();
+  const jobs = [
+    registerTask("searchIndex"),
+    registerTask("updateCheck", { priority: "maintenance" }),
+    registerTask("updateCheck", { priority: "foreground" }),
+    registerTask("updateDownload", { priority: "foreground" }),
+    registerTask("updateDownload", { priority: "maintenance" }),
+  ];
+  try {
+    expect(visibleIds()).toEqual(original);
+    expect(inlineTasks().length).toBe(before);
+    for (const job of jobs) {
+      expect(await job.ready).toBe(true);
+      expect(getBackgroundTask(job.id)).toBe(job);
+      job.report(1, 2);
+      expect(job.progress).toBe(0.5);
+      expect(visibleIds()).toEqual(original);
+      job.finish("completed");
+    }
+    expect(finishedTasks().length).toBe(results);
+    expect(inlineTasks().length).toBe(before);
+  } finally {
+    for (const job of jobs) job.dispose();
+  }
+});
+
+test("reserves capacity for user operations and schedules queued jobs by priority then FIFO", () => {
+  const scheduler = createTaskScheduler();
+  scheduler.setLimit(2);
+  const started: string[] = [];
+  const scan = scheduler.enqueue("scan", () => started.push("scan"));
+  const background = scheduler.enqueue("maintenance", () => started.push("maintenance"));
+  const second = scheduler.enqueue("scan", () => started.push("second"));
+  const removed = scheduler.enqueue("foreground", () => started.push("first"));
+  const next = scheduler.enqueue("foreground", () => started.push("next"));
+  const last = scheduler.enqueue("foreground", () => started.push("last"));
+  expect(started).toEqual(["scan", "first"]);
+  removed();
+  removed();
+  expect(started).toEqual(["scan", "first", "next"]);
+  scan();
+  expect(started).toEqual(["scan", "first", "next", "last"]);
+  next();
+  last();
+  expect(started).toEqual(["scan", "first", "next", "last", "second"]);
+  second();
+  expect(started).toEqual(["scan", "first", "next", "last", "second", "maintenance"]);
+  background();
+});
+
+test("changing the task limit drains queued work without interrupting active jobs", () => {
+  const scheduler = createTaskScheduler();
+  const started: number[] = [];
+  scheduler.suspend();
+  scheduler.setLimit(1);
+  const jobs = [1, 2, 3, 4].map((id) => scheduler.enqueue("foreground", () => started.push(id)));
+  jobs[2]();
+  expect(started).toEqual([]);
+  scheduler.resume();
+  expect(started).toEqual([1]);
+  scheduler.setLimit(2);
+  expect(started).toEqual([1, 2]);
+  scheduler.setLimit(1);
+  jobs[0]();
+  expect(started).toEqual([1, 2]);
+  jobs[1]();
+  expect(started).toEqual([1, 2, 4]);
+  jobs[3]();
+});
+
+test("cancelling a queued task never calls the native cancellation handler", async () => {
+  await taskSettingsReady;
+  const held: ReturnType<typeof registerTask>[] = [];
+  const events: string[] = [];
+  try {
+    for (let i = 0; i < MAX_TASKS; i++) {
+      held.push(registerTask("gitStatus", { priority: "foreground" }));
+    }
+    const pending = registerTask("folderSize", {
+      priority: "maintenance",
+      cancel: () => events.push("cancel"),
+      release: () => events.push("release"),
+    });
+    held.push(pending);
+    expect(pending.status).toBe("queued");
+    pending.cancel?.();
+    expect(await pending.ready).toBe(false);
+    expect(pending.status).toBe("cancelled");
+    expect(events).toEqual(["release"]);
+  } finally {
+    for (const task of held) task.dispose();
+  }
+});
+
+test("a queued transfer leaves the waiting list when its live progress takes over", async () => {
+  await taskSettingsReady;
+  const held = Array.from({ length: MAX_TASKS }, () =>
+    registerTask("gitStatus", { priority: "foreground" }),
+  );
+  const transfer = registerTask("copy", {
+    priority: "foreground",
+    transferBanner: true,
+    label: "source/OrcaSlicer",
+    destination: "target/3mf-engine",
+  });
+  const waiting = () => inlineTasks().some((item) => item.id === transfer.id);
+  try {
+    expect(waiting()).toBe(true);
+    expect(transfer.label).toBe("OrcaSlicer → 3mf-engine");
+    for (const job of held) job.dispose();
+    expect(await transfer.ready).toBe(true);
+    expect(waiting()).toBe(false);
+    transfer.finish("completed");
+    expect(finishedTasks().filter((item) => item.id === transfer.id).length).toBe(1);
+  } finally {
+    transfer.dispose();
+    for (const job of held) job.dispose();
+    clearFinishedTasks();
+  }
+});
+
+test("finished tasks retain their results without retaining active handles", () => {
+  const before = inlineTasks().length;
+  const blocking = blockingTaskCount();
+  for (const result of ["completed", "cancelled", "failed"] as const) {
+    const task = registerTask("copy", { label: "folder/example.txt", blocksQuit: true });
+    task.finish(result);
+    task.finish("failed");
+    expect(getBackgroundTask(task.id)).toBe(undefined);
+    expect(inlineTasks().length).toBe(before);
+    expect(blockingTaskCount()).toBe(blocking);
+    expect(finishedTasks().filter((item) => item.id === task.id)).toEqual([
+      { id: task.id, windowId: task.windowId, kind: "copy", label: "example.txt", status: result },
+    ]);
+  }
+  const count = finishedTasks().length;
+  registerTask("gitStatus").finish("completed");
+  registerTask("extract").finish("completed", true);
+  expect(finishedTasks().length).toBe(count);
+  expect(
+    finishedTasks()
+      .slice(0, 3)
+      .map((item) => item.status),
+  ).toEqual(["failed", "cancelled", "completed"]);
+
+  const active = registerTask("move", { blocksQuit: true });
+  try {
+    clearFinishedTasks();
+    expect(finishedTasks()).toEqual([]);
+    expect(getBackgroundTask(active.id)).toBe(active);
+    expect(inlineTasks().length).toBe(before + 1);
+    expect(blockingTaskCount()).toBe(blocking + 1);
+  } finally {
+    active.dispose();
+    clearFinishedTasks();
+  }
+});
+
+test("closed originating window cancels future prompts and routes notices to a live window", async () => {
+  const uiMain = createWindowActionUi();
+  const uiSecond = createWindowActionUi();
+  const winSecond = openExplorerWindow();
+  registerWindowActionUi("main", uiMain);
+  registerWindowActionUi(winSecond, uiSecond);
+  try {
+    unregisterWindowActionUi(winSecond, uiSecond);
+    removeExplorerWindow(winSecond);
+
+    const conflictRes = await askConflictResolution(
+      {
+        kind: "copy",
+        destDir: "C:\\dst",
+        source: sampleEntry("a.txt"),
+        existing: sampleEntry("a.txt"),
+        conflictIndex: 1,
+        totalConflicts: 1,
+      },
+      uiSecond,
+    );
+    expect(conflictRes).toEqual({ choice: "cancel", applyAll: false });
+    expect(uiSecond.conflictPrompt()).toBeNull();
+
+    const pwRes = await askArchivePassword("C:\\secret.zip", "secret.zip", false, uiSecond);
+    expect(pwRes).toBeNull();
+    expect(uiSecond.dialog()).toBeNull();
+
+    showNotice("Recovery backup kept", true, uiSecond);
+    expect(uiSecond.toasts().length).toBe(0);
+    expect(uiMain.toasts().some((item) => item.message === "Recovery backup kept")).toBe(true);
+  } finally {
+    unregisterWindowActionUi("main", uiMain);
+    unregisterWindowActionUi(winSecond, uiSecond);
   }
 });

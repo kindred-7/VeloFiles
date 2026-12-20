@@ -46,6 +46,21 @@ export function currentWindowId(): string {
   return list[0]?.id ?? "main";
 }
 
+// Work outlives its originating window. Route its controls and results to the
+// first remaining window when the original one has closed.
+export function tasksForWindow<T extends { windowId: string }>(
+  items: readonly T[],
+  windowId = currentWindowId(),
+): T[] {
+  if (!items.length) return [];
+  const windows = openWindows();
+  const liveIds = new Set(windows.map((w) => w.id));
+  const fallback = windows[0]?.id ?? "main";
+  return items.filter(
+    (item) => (liveIds.has(item.windowId) ? item.windowId : fallback) === windowId,
+  );
+}
+
 export function setFocusedWindowId(id: string) {
   if (_focusedWindowId() === id) return;
   if (_openWindows().some((w) => w.id === id)) {

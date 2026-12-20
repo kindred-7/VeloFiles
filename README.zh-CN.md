@@ -25,6 +25,8 @@
 
 > 本仓库是 [`shixiaozhong/VeloFiles`](https://github.com/shixiaozhong/VeloFiles) 的个人 fork,版本发布与应用内更新渠道由本仓库独立维护,原始项目见上游仓库。
 
+> **安装兼容性** 本版沿用原版的应用 ID 和索引服务名，不支持与原版并装。切换版本前，请先在原版本中恢复 Windows 资源管理器的默认关联，备份设置并卸载旧版。便携版也可能共用配置和索引服务。
+
 ## 核心特性
 
 ### 🗂️ 标签页工作区、双栏分屏与文件暂存架
@@ -116,10 +118,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 ### 环境要求
 - **Windows 10 / 11 (x64)**
 - **Rust 工具链**（`rustup` / `cargo`，MSVC 目标）
-- **NSH CLI**（`nsh 0.10.0+`）：
-  ```powershell
-  irm https://nsh.dev/install.ps1 | iex
-  ```
+- **NSH CLI** 使用 [v0.10.1](https://github.com/longbridge/nsh/releases/tag/v0.10.1)。Windows 拖放补丁与此版本绑定，打包前请用 `nsh --version` 核对。
 - *（可选）* **Inno Setup 6**（`iscc`），用于生成 `.exe` 安装包
 
 ### 编译与运行

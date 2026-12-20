@@ -1,3 +1,4 @@
+import { pathConflict } from "../store/pathConflicts";
 // Full-tab DiskTree-style storage analyzer backed by the standalone `disk-tree` Rust nshm crate.
 import {
   batch,
@@ -560,6 +561,11 @@ export function DiskTreeView(props: { tabId: string; rootPath: string }) {
   const trashFromAnalyzer = (itemPath: string, itemName: string) => {
     if (activeScanId === null || busyTrash()) return;
     const id = activeScanId;
+    const conflict = pathConflict({ write: [itemPath], trash: "add" });
+    if (conflict) {
+      statusMsg.set(conflict);
+      return;
+    }
     busyTrash.set(true);
     void (async () => {
       let failed = false;

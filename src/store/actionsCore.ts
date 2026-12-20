@@ -15,6 +15,15 @@ import { localizeNativeError, t } from "../i18n";
 import { logError } from "../logger";
 import { is3mfPath, isArchiveView, isBrowsableArchivePath } from "../archivePath";
 import { clearAllArchivePasswords } from "./archivePasswords";
+import {
+  blockingTaskCount,
+  disposeBackgroundTasks,
+  getBackgroundTask,
+  registerTask,
+  type BackgroundTask,
+  type TaskKind,
+  type TaskOptions,
+} from "./backgroundTasks";
 import { cleanupFolderSizeJobs } from "./folderSizes";
 import { cleanupGitStatusJobs } from "./gitStatus";
 import {
@@ -28,7 +37,7 @@ import {
   type PaneId,
   type TabsStore,
 } from "./tabs";
-import { currentWindowId, openWindows } from "./windows";
+import { currentWindowId, openWindows, tasksForWindow } from "./windows";
 
 export interface ClipboardState {
   mode: "copy" | "cut";
@@ -130,6 +139,7 @@ export interface ActionOrigin {
 }
 
 const _windowActionUis = new Map<string, WindowActionUi>();
+const _closedActionUis = new WeakSet<WindowActionUi>();
 const _windowActionUiCtx = context<WindowActionUi | null>(null);
 export const WindowActionUiProvider = _windowActionUiCtx.Provider;
 
@@ -150,6 +160,7 @@ export function createWindowActionUi(): WindowActionUi {
 }
 
 export function registerWindowActionUi(windowId: string, ui: WindowActionUi) {
+  _closedActionUis.delete(ui);
   _windowActionUis.set(windowId, ui);
 }
 
@@ -157,6 +168,7 @@ export function unregisterWindowActionUi(windowId: string, ui?: WindowActionUi) 
   const existing = _windowActionUis.get(windowId);
   if (ui && existing && existing !== ui) return;
   if (existing) {
+    _closedActionUis.add(existing);
     for (const timer of existing.toastTimers.values()) {
       clearTimeout(timer);
     }
@@ -192,6 +204,11 @@ export function currentUi(): WindowActionUi {
   return fallbackActionUi;
 }
 
+function resolveLiveUi(targetUi?: WindowActionUi): WindowActionUi {
+  if (targetUi && !_closedActionUis.has(targetUi)) return targetUi;
+  return currentUi();
+}
+
 export function captureActionOrigin(): ActionOrigin {
   return {
     windowId: currentWindowId(),
@@ -210,7 +227,6 @@ function setAllWindowsProgress(
 
 const _clipboard = signal<ClipboardState | null>(null);
 const _systemClipboardFiles = signal<string[]>([]);
-const _activeTaskCount = signal(0);
 const _activeTransfers = signal<ActiveTransferProgress[]>([]);
 
 let systemClipboardSignatureAtInternalCopy = "";
@@ -236,9 +252,11 @@ export function clipboardForPaste() {
   return _clipboard();
 }
 
-export function finishCut(clip: ClipboardState, processedCount: number) {
+export function finishCut(clip: ClipboardState, processedPaths: readonly string[]) {
   if (clipboardForPaste() !== clip) return;
-  const remaining = clip.paths.slice(processedCount);
+  // Parallel workers can commit a later item before an earlier item fails.
+  const processed = new Set(processedPaths);
+  const remaining = clip.paths.filter((path) => !processed.has(path));
   const next = remaining.length ? { mode: "cut" as const, paths: remaining } : null;
   if (publishedSequence) publishClipboard(next, publishedSequence);
   else _clipboard.set(next);
@@ -261,7 +279,7 @@ export function setInlineRenameState(
 function syncAggregateWindowsProgress() {
   const jobs = _activeTransfers();
   if (jobs.length === 0) {
-    if (_activeTaskCount() > 0) {
+    if (blockingTaskCount() > 0) {
       setAllWindowsProgress({ state: "indeterminate" });
     }
     return;
@@ -317,23 +335,16 @@ export function removeActiveTransfer(taskKey: string) {
 }
 
 export function activeTransfersForWindow(windowId = currentWindowId()): ActiveTransferProgress[] {
-  const all = _activeTransfers();
-  if (all.length === 0) return [];
-  const windows = openWindows();
-  const liveIds = new Set(windows.map((w) => w.id));
-  const fallbackWinId = windows[0]?.id ?? "main";
-  return all.filter((item) =>
-    liveIds.has(item.windowId) ? item.windowId === windowId : windowId === fallbackWinId,
-  );
+  return tasksForWindow(_activeTransfers(), windowId);
 }
 
 /** Prompts before quitting if a background archive/file operation is still active. */
 export async function confirmQuitIfBusy(): Promise<boolean> {
-  if (_activeTaskCount() <= 0) return true;
+  if (blockingTaskCount() <= 0) return true;
   if (confirmingQuit) return false;
   confirmingQuit = true;
   try {
-    const count = _activeTaskCount();
+    const count = blockingTaskCount();
     const { action } = await AlertDialog.show({
       title: t("actions.quitBusyTitle"),
       description:
@@ -360,6 +371,12 @@ export function cleanupActionResources() {
       ui.conflictPrompt.set(null);
       resolve({ choice: "cancel", applyAll: false });
     }
+    if (ui.archivePasswordResolver) {
+      const resolve = ui.archivePasswordResolver;
+      ui.archivePasswordResolver = null;
+      ui.dialog.set(null);
+      resolve(null);
+    }
     for (const timer of ui.toastTimers.values()) {
       clearTimeout(timer);
     }
@@ -384,6 +401,8 @@ export function cleanupActionResources() {
     resolve(null);
   }
   clearAllArchivePasswords();
+  disposeBackgroundTasks();
+  legacyTasks.length = 0;
   FileSystem.cancelAllTransferJobs();
   FileSystem.cancelAllArchiveJobs();
   FileSystem.cancelAllDeleteJobs();
@@ -453,19 +472,35 @@ export function cutSelected(overridePaths?: string[]) {
   );
 }
 
+// Retain the original paired API for callers without native task handles.
+const legacyTasks: BackgroundTask[] = [];
 export function beginBackgroundTask() {
+  legacyTasks.push(beginOperation("operation", { hidden: true }));
+}
+
+export function endBackgroundTask(failed: boolean) {
+  legacyTasks.pop()?.finish(failed ? "failed" : "completed");
+}
+
+export function beginOperation(
+  kind: TaskKind,
+  controls: Omit<TaskOptions, "blocksQuit" | "onFinish"> = {},
+) {
   if (progressErrorTimer) {
     clearTimeout(progressErrorTimer);
     progressErrorTimer = null;
   }
-  _activeTaskCount.update((c) => c + 1);
+  const task = registerTask(kind, {
+    ...controls,
+    blocksQuit: true,
+    onFinish: (result) => finishOperation(result === "failed"),
+  });
   syncAggregateWindowsProgress();
+  return task;
 }
 
-export function endBackgroundTask(failed: boolean) {
-  const remaining = Math.max(0, _activeTaskCount() - 1);
-  _activeTaskCount.set(remaining);
-  if (remaining > 0) {
+function finishOperation(failed: boolean) {
+  if (blockingTaskCount() > 0) {
     syncAggregateWindowsProgress();
     return;
   }
@@ -473,7 +508,7 @@ export function endBackgroundTask(failed: boolean) {
   if (failed) {
     setAllWindowsProgress({ value: 1, state: "error" });
     progressErrorTimer = setTimeout(() => {
-      if (_activeTaskCount() === 0) {
+      if (blockingTaskCount() === 0) {
         setAllWindowsProgress(null);
       }
       progressErrorTimer = null;
@@ -540,6 +575,33 @@ export function resumeToastTimer(id: string, targetUi?: WindowActionUi) {
   scheduleToastDismiss(ui, id, graceMs);
 }
 
+export function showCleanupWarnings(
+  warnings: TransferPair[],
+  done: number,
+  total: number,
+  ui: WindowActionUi,
+  extra: string[],
+) {
+  const messages = warnings.map((pair) => {
+    const cleanup = pair.cleanup!;
+    const backup = cleanup.backupPath ?? "";
+    if (cleanup.stage === "backup") {
+      return t("actions.backupCleanupFailed", { dest: pair.to, backup, error: cleanup.detail });
+    }
+    const stopped = cleanup.detail.startsWith("MOVE_CLEANUP_STOPPED:");
+    const text = t(stopped ? "actions.moveCleanupStopped" : "actions.sourceCleanupFailed", {
+      source: pair.from,
+      dest: pair.to,
+      error: localizeNativeError(cleanup.detail.replace(/^MOVE_CLEANUP_STOPPED:\s*/, "")),
+    });
+    return backup ? text + " " + t("actions.backupRetained", { backup }) : text;
+  });
+  messages.push(...extra);
+  const summary = t("actions.destinationsCommitted", { done, total });
+  // Keep all recovery paths together in one copyable error, even for a mixed batch.
+  showNotice([summary, ...messages].join("\n"), true, ui, { durationMs: 15000 });
+}
+
 export function showNotice(
   message: string,
   isError = false,
@@ -553,7 +615,7 @@ export function showNotice(
   }
   const displayMessage = errFlag ? localizeNativeError(message) : message;
   const durationMs = options?.durationMs ?? defaultToastDurationMs(tone);
-  const ui = targetUi ?? currentUi();
+  const ui = resolveLiveUi(targetUi);
   const existing = ui.toasts();
 
   // Deduplicate identical active toasts by refreshing their timer and moving them to the front.
@@ -627,7 +689,7 @@ export const quickLookEntry = () => currentUi().quickLookEntry();
 export const propertiesEntry = () => currentUi().propertiesEntry();
 export const notice = () => currentUi().notice();
 export const toasts = () => currentUi().toasts();
-export const activeTaskCount = () => _activeTaskCount();
+export const activeTaskCount = () => blockingTaskCount();
 
 export function resolveConflictPrompt(
   choice: ConflictChoice,
@@ -649,6 +711,10 @@ export function askConflictResolution(
   prompt: TransferConflictPrompt,
   targetUi: WindowActionUi,
 ): Promise<{ choice: ConflictChoice; applyAll: boolean }> {
+  // Never attach a blocking prompt to an already-closed window; cancel so path locks release.
+  if (_closedActionUis.has(targetUi)) {
+    return Promise.resolve({ choice: "cancel", applyAll: false });
+  }
   return new Promise((resolve) => {
     targetUi.conflictResolver = resolve;
     targetUi.conflictPrompt.set(prompt);
@@ -660,13 +726,11 @@ export function togglePauseActiveTransfer(taskKey?: string) {
     ? _activeTransfers().find((item) => item.taskKey === taskKey)
     : activeTransfer();
   if (!target || target.cancelling) return;
-  if (target.kind !== "copy" && target.kind !== "move") return;
+  const task = getBackgroundTask(target.taskKey);
+  if (!task?.pause || !task.resume) return;
   const nextPaused = !target.paused;
-  if (nextPaused) {
-    FileSystem.pauseTransferJob(target.jobId);
-  } else {
-    FileSystem.resumeTransferJob(target.jobId);
-  }
+  if (nextPaused) task.pause();
+  else task.resume();
   upsertActiveTransfer({
     ...target,
     paused: nextPaused,
@@ -679,16 +743,10 @@ export function cancelActiveTransfer(taskKey?: string) {
     ? _activeTransfers().find((item) => item.taskKey === taskKey)
     : activeTransfer();
   if (!target || target.cancelling) return;
+  const task = getBackgroundTask(target.taskKey);
+  if (!task?.cancel) return;
+  task.cancel();
   upsertActiveTransfer({ ...target, cancelling: true });
-  if (target.kind === "compress" || target.kind === "extract") {
-    FileSystem.cancelArchiveJob(target.jobId);
-  } else if (target.kind === "delete") {
-    FileSystem.cancelDeleteJob(target.jobId);
-  } else if (target.kind === "trash") {
-    OsShell.cancelTrashJob(target.jobId);
-  } else {
-    FileSystem.cancelTransferJob(target.jobId);
-  }
 }
 
 export function openProperties(entry?: FileEntry) {
@@ -785,7 +843,10 @@ export function askArchivePassword(
   invalidAttempt = false,
   targetUi?: WindowActionUi,
 ): Promise<string | null> {
-  const ui = targetUi ?? currentUi();
+  if (targetUi && _closedActionUis.has(targetUi)) {
+    return Promise.resolve(null);
+  }
+  const ui = resolveLiveUi(targetUi);
   if (ui.archivePasswordResolver) {
     const prev = ui.archivePasswordResolver;
     ui.archivePasswordResolver = null;

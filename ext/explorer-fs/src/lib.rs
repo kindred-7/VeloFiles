@@ -4,6 +4,8 @@
 //! and file/folder CRUD, copy, move, and permanent delete operations.
 
 mod archive;
+mod copy_link;
+mod copy_snapshot;
 mod delete_job;
 mod folder_size;
 mod hardlink;
@@ -18,11 +20,11 @@ use nsh_core::prelude::*;
 pub use archive::ArchiveFormat;
 pub use properties::EntryProperties;
 pub use types::{
-    ArchiveJobKind, ArchiveJobProgress, ConflictPolicy, DeleteJobProgress, DirListing,
-    ExtractConflictItem, ExtractConflictRule, FileEntry, FileKind, FolderSizeEntry,
+    ArchiveJobKind, ArchiveJobProgress, CleanupStage, ConflictPolicy, DeleteJobProgress,
+    DirListing, ExtractConflictItem, ExtractConflictRule, FileEntry, FileKind, FolderSizeEntry,
     FolderSizeJobProgress, HardlinkFailure, HardlinkJobProgress, HardlinkTaskItem, PathSegment,
-    QuickAccessItem, TransferJobProgress, TransferJobState, TransferKind, TransferPair,
-    TransferPlanItem, TransferResult,
+    QuickAccessItem, TransferCleanup, TransferJobProgress, TransferJobState, TransferKind,
+    TransferLinkIssue, TransferPair, TransferPlanItem, TransferResult,
 };
 
 /// Exports the `explorer-fs` native module to TSX.
@@ -83,6 +85,23 @@ impl FileSystem {
         }
     }
 
+    /// Only paths confirmed absent after a partial move. An access error must not discard tags.
+    pub async fn confirmed_missing_paths(paths: Vec<String>) -> Result<Vec<String>, String> {
+        let check = move || {
+            paths.into_iter().filter(|path| {
+                matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+            }).collect::<Vec<_>>()
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            blocking(check).await.map_err(|e| e.to_string())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok(check())
+        }
+    }
+
     /// Returns the parent directory of `path`, or `null` when at a filesystem root.
     pub fn parent_dir(path: String) -> Option<String> {
         ops::parent_dir(&path)
@@ -129,6 +148,22 @@ impl FileSystem {
         #[cfg(target_arch = "wasm32")]
         {
             ops::delete_entries(&paths)
+        }
+    }
+
+    /// Verifies identity, contents and directory membership before recycling a copy.
+    pub async fn matches_copy_snapshot(path: String, expected: String) -> Result<bool, String> {
+        let verify = move || {
+            copy_snapshot::matches(std::path::Path::new(&path), &expected)
+                .map_err(|e| format!("Could not verify “{path}”: {e}"))
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            blocking(verify).await.map_err(|e| e.to_string())?
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            verify()
         }
     }
 
@@ -190,6 +225,8 @@ impl FileSystem {
 
     /// Transfers a single entry into `dest_dir` using an explicit `ConflictPolicy` (`keepBoth`, `overwrite`, `skip`).
     /// Returns `null` when skipped due to a conflict, or the completed `TransferPair`.
+    /// New copies (including KeepBoth) carry a snapshot when verification is available.
+    /// Moves and replacements are never eligible for copy undo. Inspect cleanup on committed pairs.
     pub fn transfer_entry_with_policy(
         source: String,
         dest_dir: String,
@@ -199,13 +236,20 @@ impl FileSystem {
         ops::transfer_entry_with_policy(&source, &dest_dir, kind, policy)
     }
 
-    /// Starts an asynchronous chunked copy or move job for `items` into `dest_dir` and returns its `job_id`.
+    /// Starts a chunked transfer. Interactive callers must answer each link issue
+    /// with skipTransferLink or cancelTransferJob. Other callers fail on link errors.
     pub fn start_transfer_job(
         items: Vec<TransferPlanItem>,
         dest_dir: String,
         kind: TransferKind,
+        interactive_links: Option<bool>,
     ) -> Result<u32, String> {
-        transfer::start_transfer_job(items, dest_dir, kind)
+        transfer::start_transfer_job(items, dest_dir, kind, interactive_links.unwrap_or(false))
+    }
+
+    /// Skip the current failed link, or its containing item for moves and overwrites.
+    pub fn skip_transfer_link(job_id: u32) {
+        transfer::skip_transfer_link(job_id);
     }
 
     /// Returns live or final progress and completed pairs for `job_id` (or `null` if released).
@@ -244,16 +288,20 @@ impl FileSystem {
     }
 
     /// Asynchronously moves `from` to the exact target path `to` off the UI thread.
-    pub async fn move_exact_async(from: String, to: String) -> Result<(), String> {
+    /// Returns a cleanup warning for an already committed move, or null on clean success.
+    pub async fn move_exact_async(
+        from: String,
+        to: String,
+    ) -> Result<Option<TransferCleanup>, String> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            blocking(move || ops::move_exact(&from, &to))
+            blocking(move || ops::move_exact_detailed(&from, &to))
                 .await
                 .map_err(|e| e.to_string())?
         }
         #[cfg(target_arch = "wasm32")]
         {
-            ops::move_exact(&from, &to)
+            ops::move_exact_detailed(&from, &to)
         }
     }
 
@@ -601,7 +649,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn make_temp_dir(tag: &str) -> PathBuf {
+    pub(super) fn make_temp_dir(tag: &str) -> PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -609,6 +657,349 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nsh_fs_test_{tag}_{stamp}"));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn source_cleanup_failure_keeps_committed_copy_and_previous_destination() {
+        let root = make_temp_dir("move_cleanup");
+        let src = root.join("source");
+        let dst = root.join("new");
+        let old = root.join("backup");
+        fs::create_dir(&dst).unwrap();
+        fs::write(dst.join("only_copy"), b"saved").unwrap();
+        fs::write(&old, b"previous").unwrap();
+        // A missing source deterministically fails cleanup after a cross-volume placement.
+        let warning = ops::finish_transfer::<String>(
+            &src,
+            &dst,
+            Some(&old),
+            Ok(ops::Placement::CopiedAcrossVolumes(
+                copy_snapshot::MoveManifest::new(),
+            )),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(warning.stage, CleanupStage::Source);
+        assert_eq!(warning.backup_path.as_deref(), old.to_str());
+        assert!(!warning.detail.is_empty());
+        assert_eq!(fs::read(dst.join("only_copy")).unwrap(), b"saved");
+        assert_eq!(fs::read(&old).unwrap(), b"previous");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn backup_cleanup_failure_reports_committed_destination() {
+        let root = make_temp_dir("backup_cleanup");
+        let dst = root.join("destination");
+        let old = root.join("missing_backup");
+        fs::write(&dst, "committed").unwrap();
+        let warning = ops::finish_transfer::<String>(
+            &root.join("source"),
+            &dst,
+            Some(&old),
+            Ok(ops::Placement::Complete),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(warning.stage, CleanupStage::Backup);
+        assert_eq!(warning.backup_path.as_deref(), old.to_str());
+        assert_eq!(fs::read(&dst).unwrap(), b"committed");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_placement_restores_backup_without_deleting_unrelated_output() {
+        let root = make_temp_dir("rollback");
+        let src = root.join("source");
+        let dst = root.join("dest");
+        fs::write(&dst, b"original").unwrap();
+        let err = ops::transfer_target(&src, &dst, TransferKind::Copy, true, |_| {
+            Err("copy failed".to_owned())
+        }).unwrap_err();
+        assert_eq!(err, "copy failed");
+        assert_eq!(fs::read(&dst).unwrap(), b"original");
+
+        let err = ops::transfer_target(&src, &dst, TransferKind::Copy, true, |_| {
+            fs::write(&dst, b"unrelated").unwrap();
+            Err("copy failed".to_owned())
+        }).unwrap_err();
+        assert!(err.contains("Could not restore"));
+        assert_eq!(fs::read(&dst).unwrap(), b"unrelated");
+        let backup = fs::read_dir(&root).unwrap().flatten()
+            .find(|e| e.path() != dst).unwrap().path();
+        assert_eq!(fs::read(backup).unwrap(), b"original");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copy_undo_rejects_edits_replacements_and_added_children() {
+        let root = make_temp_dir("copy_snapshot");
+        let src = root.join("source");
+        let dst = root.join("destination");
+        fs::create_dir_all(src.join("nested")).unwrap();
+        fs::create_dir(&dst).unwrap();
+        fs::write(src.join("nested/item"), b"old").unwrap();
+        let copy = || {
+            let mut result = ops::transfer_entries(
+                &[src.to_string_lossy().into_owned()],
+                &dst.to_string_lossy(),
+                TransferKind::Copy,
+            );
+            assert!(result.error.is_none());
+            let pair = result.completed.pop().unwrap();
+            (PathBuf::from(pair.to), pair.copy_snapshot.unwrap())
+        };
+        let (first, hash) = copy();
+        assert!(copy_snapshot::matches(&first, &hash).unwrap());
+        fs::write(first.join("nested/item"), b"new").unwrap();
+        assert!(!copy_snapshot::matches(&first, &hash).unwrap());
+
+        let (second, hash) = copy();
+        fs::create_dir(second.join("another")).unwrap();
+        assert!(!copy_snapshot::matches(&second, &hash).unwrap());
+
+        let (third, hash) = copy();
+        let item = third.join("nested/item");
+        fs::rename(&item, root.join("previous")).unwrap();
+        fs::write(&item, b"old").unwrap();
+        assert!(!copy_snapshot::matches(&third, &hash).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn special_files_are_rejected_before_opening_or_committing_a_copy() {
+        use std::os::unix::net::UnixListener;
+        let root = make_temp_dir("special_file");
+        let source = root.join("source");
+        let dest = root.join("dest");
+        fs::create_dir(&source).unwrap();
+        fs::create_dir(&dest).unwrap();
+        let socket = source.join("socket");
+        let listener = UnixListener::bind(&socket).unwrap();
+        assert!(
+            ops::copy_metadata(&socket)
+                .unwrap_err()
+                .contains("special file")
+        );
+        let result = ops::transfer_entries(
+            &[source.to_string_lossy().into_owned()],
+            &dest.to_string_lossy(),
+            TransferKind::Copy,
+        );
+        assert!(result.completed.is_empty());
+        assert!(result.error.unwrap().contains("socket"));
+        assert!(!dest.join("source").exists());
+        drop(listener);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(windows, unix))]
+    pub(super) fn directory_link(src: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(src, link).unwrap();
+        // A real junction needs no Windows developer mode or symlink privilege.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let status = std::process::Command::new("powershell.exe")
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                .env("VELO_TEST_LINK", link)
+                .env("VELO_TEST_SOURCE", src)
+                .args(["-NoProfile", "-NonInteractive", "-Command",
+                    "New-Item -ItemType Junction -Path $env:VELO_TEST_LINK -Target $env:VELO_TEST_SOURCE -ErrorAction Stop | Out-Null"])
+                .status().unwrap();
+            assert!(status.success());
+        }
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn dangling_links_occupy_names_and_survive_rollback_until_explicitly_replaced() {
+        let root = make_temp_dir("dangling");
+        let target = root.join("target");
+        let dest = root.join("dest");
+        let src = root.join("incoming");
+        let old = root.join("backup");
+        let link = dest.join("incoming");
+        fs::create_dir(&target).unwrap();
+        fs::create_dir(&dest).unwrap();
+        fs::write(&src, b"new").unwrap();
+        fs::write(&old, b"old").unwrap();
+        directory_link(&target, &link);
+        assert!(!copy_snapshot::matches(&link, "unused").unwrap());
+        fs::remove_dir(&target).unwrap();
+        assert!(ops::entry_exists(&link).unwrap());
+        assert!(ops::move_exact(&src.to_string_lossy(), &link.to_string_lossy()).is_err());
+        assert!(
+            ops::resolve_transfer_target(&src, &dest, ConflictPolicy::Skip)
+                .unwrap()
+                .is_none()
+        );
+        let reserved = std::collections::HashSet::from([dest
+            .join("incoming - Copy")
+            .to_string_lossy()
+            .to_ascii_lowercase()]);
+        assert_eq!(
+            ops::unique_destination(&dest, "incoming", Some(&reserved)).unwrap(),
+            dest.join("incoming - Copy (2)")
+        );
+
+        let err = ops::finish_transfer::<String>(
+            &src,
+            &link,
+            Some(&old),
+            Err("Cannot copy special file “pipe”.".to_owned()),
+        )
+        .unwrap_err();
+        assert!(err.contains("“pipe”. Could not restore"));
+        assert!(err.contains("already exists"));
+        assert!(ops::entry_exists(&link).unwrap());
+        assert_eq!(fs::read(&old).unwrap(), b"old");
+
+        let pair = ops::transfer_entry_with_policy(
+            &src.to_string_lossy(),
+            &dest.to_string_lossy(),
+            TransferKind::Copy,
+            ConflictPolicy::Overwrite,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(pair.cleanup.is_none());
+        assert_eq!(fs::read(&link).unwrap(), b"new");
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn copies_preserve_directory_links_without_walking_cycles() {
+        let root = make_temp_dir("link_cycle");
+        let src = root.join("source");
+        let dest = root.join("dest");
+        let old = dest.join("source");
+        fs::create_dir(&src).unwrap();
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("keep"), b"original").unwrap();
+        fs::write(src.join("data"), b"source").unwrap();
+        let link = src.join("cycle");
+        directory_link(&src, &link);
+        assert_eq!(ops::copy_metadata(&link).unwrap(), ops::CopyEntry::Link);
+        let source = src.to_string_lossy().into_owned();
+        let target = dest.to_string_lossy().into_owned();
+        let copied = ops::transfer_entry_with_policy(
+            &source,
+            &target,
+            TransferKind::Copy,
+            ConflictPolicy::KeepBoth,
+        )
+        .unwrap()
+        .unwrap();
+        let created = PathBuf::from(copied.to);
+        let snapshot = copied.copy_snapshot.unwrap();
+        assert_eq!(
+            fs::read_link(created.join("cycle")).unwrap(),
+            fs::read_link(&link).unwrap()
+        );
+        assert!(copy_snapshot::matches(&created, &snapshot).unwrap());
+        // Changing the target's contents does not modify the copied link.
+        fs::write(src.join("outside"), b"outside").unwrap();
+        assert!(copy_snapshot::matches(&created, &snapshot).unwrap());
+        copy_link::remove(&created.join("cycle")).unwrap();
+        directory_link(&dest, &created.join("cycle"));
+        assert!(!copy_snapshot::matches(&created, &snapshot).unwrap());
+        assert_eq!(fs::read(old.join("keep")).unwrap(), b"original");
+
+        let job = FileSystem::start_transfer_job(
+            vec![TransferPlanItem {
+                source,
+                policy: ConflictPolicy::Overwrite,
+            }],
+            target,
+            TransferKind::Copy,
+            None,
+        )
+        .unwrap();
+        let start = std::time::Instant::now();
+        let result = loop {
+            let snap = FileSystem::poll_transfer_job(job).unwrap();
+            if snap.state != TransferJobState::Running {
+                break snap;
+            }
+            assert!(start.elapsed().as_secs() < 10, "link traversal did not terminate");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        FileSystem::release_transfer_job(job);
+        assert_eq!(result.state, TransferJobState::Done, "{:?}", result.error);
+        assert_eq!(result.completed.len(), 1);
+        assert_eq!(result.total_bytes, 13.0);
+        assert_eq!(result.transferred_bytes, 13.0);
+        assert_eq!(
+            fs::read_link(old.join("cycle")).unwrap(),
+            fs::read_link(&link).unwrap()
+        );
+        assert_eq!(fs::read(old.join("data")).unwrap(), b"source");
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 2);
+
+        // Same-volume moves can rename the tree as-is without dereferencing the link.
+        let moved = root.join("moved");
+        ops::move_exact(&src.to_string_lossy(), &moved.to_string_lossy()).unwrap();
+        let moved_link = moved.join("cycle");
+        assert!(fs::symlink_metadata(&moved_link).is_ok());
+        #[cfg(windows)]
+        fs::remove_dir(moved_link).unwrap();
+        #[cfg(unix)]
+        fs::remove_file(moved_link).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn top_level_dangling_link_keeps_its_target_and_undo_snapshot() {
+        let root = make_temp_dir("copy_dangling");
+        let target = root.join("target");
+        let src = root.join("link");
+        let dest = root.join("dest");
+        fs::create_dir(&target).unwrap();
+        fs::create_dir(&dest).unwrap();
+        directory_link(&target, &src);
+        fs::remove_dir(&target).unwrap();
+        let pair = ops::transfer_entry_with_policy(
+            &src.to_string_lossy(),
+            &dest.to_string_lossy(),
+            TransferKind::Copy,
+            ConflictPolicy::KeepBoth,
+        )
+        .unwrap()
+        .unwrap();
+        let output = dest.join("link");
+        assert_eq!(
+            fs::read_link(&output).unwrap(),
+            fs::read_link(&src).unwrap()
+        );
+        assert!(copy_snapshot::matches(&output, &pair.copy_snapshot.unwrap()).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relative_file_symlink_is_not_rebased_or_dereferenced() {
+        let root = make_temp_dir("copy_relative");
+        let dest = root.join("dest");
+        fs::create_dir(&dest).unwrap();
+        let src = root.join("link");
+        std::os::unix::fs::symlink("../missing", &src).unwrap();
+        let result = ops::transfer_entries(
+            &[src.to_string_lossy().into_owned()],
+            &dest.to_string_lossy(),
+            TransferKind::Copy,
+        );
+        assert!(result.error.is_none());
+        assert_eq!(
+            fs::read_link(dest.join("link")).unwrap(),
+            Path::new("../missing")
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -696,6 +1087,28 @@ mod tests {
             fs::create_dir_all(&dst_dir).unwrap();
             let dst_str = dst_dir.to_string_lossy().into_owned();
 
+            // An overwrite policy without a collision still creates an undoable new copy.
+            let fresh = src_dir.join("fresh");
+            fs::create_dir(&fresh).unwrap();
+            fs::write(fresh.join("item"), b"data").unwrap();
+            let created = FileSystem::transfer_entry_with_policy(
+                fresh.to_string_lossy().into_owned(),
+                dst_str.clone(),
+                kind,
+                ConflictPolicy::Overwrite,
+            )
+            .unwrap()
+            .unwrap();
+            assert!(created.cleanup.is_none());
+            if matches!(kind, TransferKind::Copy) {
+                let hash = created.copy_snapshot.as_ref().unwrap();
+                assert!(copy_snapshot::matches(Path::new(&created.to), hash).unwrap());
+                fs::write(Path::new(&created.to).join("item"), b"edit").unwrap();
+                assert!(!copy_snapshot::matches(Path::new(&created.to), hash).unwrap());
+            } else {
+                assert!(created.copy_snapshot.is_none());
+            }
+
             // 1. Skip preserves existing file & keeps source intact
             let skip_src = src_dir.join("skip.txt");
             let skip_dst = dst_dir.join("skip.txt");
@@ -729,6 +1142,13 @@ mod tests {
             assert_eq!(fs::read_to_string(&keep_dst).unwrap(), "existing-keep");
             assert_eq!(fs::read_to_string(&kept.to).unwrap(), "incoming-keep");
             assert_eq!(keep_src.exists(), matches!(kind, TransferKind::Copy));
+            assert_eq!(
+                kept.copy_snapshot.is_some(),
+                matches!(kind, TransferKind::Copy)
+            );
+            if let Some(hash) = &kept.copy_snapshot {
+                assert!(copy_snapshot::matches(Path::new(&kept.to), hash).unwrap());
+            }
 
             // 3. Overwrite replaces both files and folders cleanly with no leftover temp backup
             let ow_src = src_dir.join("replace.txt");
@@ -743,6 +1163,7 @@ mod tests {
             )
             .unwrap()
             .unwrap();
+            assert!(replaced.copy_snapshot.is_none());
             assert_eq!(Path::new(&replaced.to), ow_dst);
             assert_eq!(fs::read_to_string(&ow_dst).unwrap(), "new-content");
             assert_eq!(ow_src.exists(), matches!(kind, TransferKind::Copy));
@@ -947,7 +1368,7 @@ mod tests {
             policy: ConflictPolicy::KeepBoth,
         };
         let id = FileSystem::start_transfer_job(
-            vec![item], dest.to_string_lossy().into_owned(), TransferKind::Move,
+            vec![item], dest.to_string_lossy().into_owned(), TransferKind::Move, None,
         ).unwrap();
         let started = std::time::Instant::now();
         loop {
@@ -1016,6 +1437,7 @@ mod tests {
             items,
             dst_dir.to_string_lossy().into_owned(),
             TransferKind::Copy,
+            None,
         )
         .unwrap();
 
@@ -1034,7 +1456,19 @@ mod tests {
         assert_eq!(final_snap.total_items, 4);
         assert_eq!(final_snap.processed_items, 4);
         assert_eq!(final_snap.skipped_count, 1);
+        assert_eq!(
+            final_snap.skipped_sources,
+            vec![skip_src.to_string_lossy().into_owned()]
+        );
         assert_eq!(final_snap.completed.len(), 3);
+        for pair in &final_snap.completed {
+            if final_snap.overwritten_destinations.contains(&pair.to) {
+                assert!(pair.copy_snapshot.is_none());
+            } else {
+                let expected = pair.copy_snapshot.as_ref().unwrap();
+                assert!(copy_snapshot::matches(Path::new(&pair.to), expected).unwrap());
+            }
+        }
         assert_eq!(final_snap.overwritten_destinations.len(), 1);
         assert!(final_snap.transferred_bytes >= big_data.len() as f64);
 
@@ -1068,6 +1502,7 @@ mod tests {
             }],
             dst_dir.to_string_lossy().into_owned(),
             TransferKind::Copy,
+            None,
         )
         .unwrap();
 
@@ -1124,6 +1559,7 @@ mod tests {
             }],
             dst_dir.to_string_lossy().into_owned(),
             TransferKind::Copy,
+            None,
         )
         .unwrap();
 
@@ -1171,6 +1607,7 @@ mod tests {
             }],
             dst_dir2.to_string_lossy().into_owned(),
             TransferKind::Copy,
+            None,
         )
         .unwrap();
 
@@ -2220,6 +2657,7 @@ mod tests {
             plan.clone(),
             dst_dir.to_string_lossy().into_owned(),
             TransferKind::Copy,
+            None,
         )
         .unwrap();
 
@@ -2286,6 +2724,7 @@ mod tests {
             }],
             tree_dst_parent.to_string_lossy().into_owned(),
             TransferKind::Copy,
+            None,
         )
         .unwrap();
 

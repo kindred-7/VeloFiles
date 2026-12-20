@@ -1,4 +1,5 @@
 // Window-scoped keyboard shortcut bindings for the Explorer shell and file list.
+import { cancelPendingRename } from "../components/file-list/fileListInteractions";
 import type { InputRef, KeyBindingOptions } from "nsh";
 import { cleanup, effect, keymap } from "nsh";
 import { is3mfPath } from "../archivePath";
@@ -248,7 +249,12 @@ export function bindExplorerWindowKeymaps(options: {
     ) => {
       if (!stroke) return;
       try {
-        unbinds.push(keymap.bind(stroke, handler, opts));
+        unbinds.push(keymap.bind(stroke, () => {
+          // A shortcut supersedes a pending second-click rename. Otherwise its
+          // timer can steal focus during a copy and redirect Ctrl+Z to the editor.
+          cancelPendingRename();
+          handler();
+        }, opts));
       } catch {
         // Ignore platform-reserved or malformed bindings so other shortcuts remain active.
       }

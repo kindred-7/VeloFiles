@@ -1456,7 +1456,21 @@
     "extractingMany": "正在解压 %{count} 个项目…",
     "extractedNamedTo": "已将“%{name}”解压到 %{dest}",
     "extractedManyTo": "已将 %{count} 个项目解压到 %{dest}",
-    "noFoldersInView": "当前视图中没有文件夹"
+    "noFoldersInView": "当前视图中没有文件夹",
+    "destinationsCommitted": "已处理 %{done} / %{total} 项，清理未完成。",
+    "moveCleanupStopped": "跨盘移动已停止清理源文件。请核对“%{source}”和“%{dest}”后再操作。%{error}",
+    "historyBusy": "正在撤销或重做，请在操作完成后重试。",
+    "sourceCleanupFailed": "副本已保留在“%{dest}”。源路径“%{source}”可能仍有文件，请检查后再清理。%{error}",
+    "backupCleanupFailed": "目标“%{dest}”已写入，旧备份“%{backup}”未能完全清理。%{error}",
+    "backupRetained": "旧目标备份保留在“%{backup}”。",
+    "copyUndoUnavailable": "有 %{count} 个副本缺少验证快照，无法撤销。",
+    "copyUndoChanged": "无法确认副本未被修改或替换，已停止撤销。请检查“%{path}”。",
+    "pathBusy": "其他任务正在使用“%{path}”或其关联目录，已阻止本次操作。请在任务结束后重试。",
+    "trashBusy": "其他任务正在使用回收站，请在任务结束后重试。",
+    "linkFailed": "无法保留链接",
+    "skipLinkItem": "无法创建链接“%{path}”。%{error}\n\n跳过将保留源项并撤销对“%{item}”这一项的更改。取消将停止本次传输。",
+    "skipLinkOnly": "无法创建链接“%{path}”。%{error}\n\n跳过此链接并继续复制其他内容，或取消本次传输。",
+    "skippedLinks": "跳过 %{count} 个链接"
   },
   "git": {
     "status": {
@@ -1544,6 +1558,27 @@
     "folderNotExist": "文件夹“%{name}”不存在。",
     "destFolderNotExist": "目标文件夹“%{name}”不存在。",
     "destNotDir": "目标“%{name}”不是文件夹。",
-    "imageNotExist": "图片“%{name}”不存在。"
+    "imageNotExist": "图片“%{name}”不存在。",
+    "restoreBackupFailed": "无法从备份“%{backup}”恢复“%{dest}”。%{error}",
+    "prepareOverwriteFailed": "无法为覆盖“%{path}”创建备份。%{error}",
+    "linkFailed": "无法保留链接“%{path}”。%{error}",
+    "unsupportedLink": "不支持复制此挂载点或重解析点。",
+    "copySourceChanged": "源文件或目录“%{path}”已发生变化。",
+    "copyLink": "无法复制符号链接或目录联接“%{path}”，已停止复制该项目。",
+    "copySpecial": "无法复制特殊文件“%{path}”。",
+    "inspectFailed": "无法检查“%{path}”。%{error}",
+    "moveEntryChanged": "源文件或目标文件已发生变化。",
+    "moveTreeChanged": "源目录的内容已发生变化。",
+    "moveRecordsMissing": "无法核对本次移动的文件清单。",
+    "verifyFailed": "无法验证“%{path}”，已停止撤销。%{error}",
+    "verifyReparse": "无法验证重解析点。",
+    "verifySpecial": "无法验证链接或特殊文件。",
+    "identityUnavailable": "无法获取文件标识。",
+    "changedWhileVerifying": "验证期间文件发生了变化。",
+    "replacedByDirectory": "文件已被目录替换。",
+    "recycleUnavailable": "此位置无法使用回收站，未执行永久删除。",
+    "recycleTooLarge": "项目超过回收站容量限制，未执行永久删除。",
+    "recycleCancelled": "已取消移至回收站。",
+    "transferCancelled": "已取消传输。"
   }
 }

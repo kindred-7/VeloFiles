@@ -248,12 +248,11 @@ export function cancelGitStatusChannel(channel: string) {
   stopChannel(channel);
 }
 
-/** Invalidates Rust cached Git status overlapping `dirPath` and triggers stale-while-revalidate rescan. */
-export function invalidateGitStatusForDir(dirPath: string) {
-  const dirKey = normalizeKey(dirPath);
-  if (!dirKey) return;
+/** A refreshed file list triggers its own Git scan. Avoid broadcasting a second scan to other panes. */
+export function invalidateGitStatusForDir(dirPath: string, options?: { listingWillReload?: boolean }) {
+  if (!normalizeKey(dirPath)) return;
   Git.invalidatePath(dirPath);
-  _gitRefreshSeq.update((n) => n + 1);
+  if (!options?.listingWillReload) _gitRefreshSeq.update((n) => n + 1);
 }
 
 /** Clears all Rust and JS Git status caches and triggers active panes to re-scan. */

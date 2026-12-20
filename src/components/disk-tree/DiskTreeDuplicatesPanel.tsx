@@ -1,3 +1,4 @@
+import { pathConflict, reservePaths } from "../../store/pathConflicts";
 // Master-detail duplicate file funnel scanner & safe NTFS hardlink deduplication workspace.
 import { batch, cleanup, computed, effect, List, signal, View } from "nsh";
 import { Button as BaseButton, ResizablePanel, ResizablePanelGroup } from "nsh/base";
@@ -404,6 +405,11 @@ export function DiskTreeDuplicatesPanel(props: {
     if (summary.trashPaths.length === 0 || busyAction() !== null || activeJobId === null) return;
     const jobId = activeJobId;
     const targets = summary.trashPaths;
+    const conflict = pathConflict({ write: targets, trash: "add" });
+    if (conflict) {
+      props.onStatusMsg(conflict);
+      return;
+    }
     busyAction.set("trash");
     void (async () => {
       let failed = false;
@@ -411,14 +417,23 @@ export function DiskTreeDuplicatesPanel(props: {
       try {
         let cancelled = false;
         let deletedPermanently = false;
-        let removedPaths = targets;
+        let removedPaths: string[] = [];
         const label = targets.length === 1 ? targets[0].split(/[\\/]/).pop() : undefined;
         props.onSelfMutation?.();
         const trashRes = await runTrashJob(targets, label);
         cancelled = trashRes.cancelled;
+        removedPaths = trashRes.removedTopLevel;
         if (trashRes.error) {
           const fallback = parseRecycleFallbackError(trashRes.error);
-          if (!fallback) throw new Error(trashRes.error);
+          if (!fallback) {
+            if (removedPaths.length > 0) {
+              for (const p of removedPaths) DiskTree.removePath(props.scanId, p);
+              invalidateFolderSizesForPaths(removedPaths);
+              bumpRefreshTickAllWindows();
+              props.onPathsRemovedFromArena(removedPaths);
+            }
+            throw new Error(trashRes.error);
+          }
           const allowPerm = await promptPermanentDeleteFallback(fallback, label, targets.length);
           if (!allowPerm) return;
           const permRes = await runPermanentDeleteJob(targets, label);
@@ -494,6 +509,14 @@ export function DiskTreeDuplicatesPanel(props: {
       taskMasterByTarget.set(task.targetPath, task.masterPath);
     }
 
+    const release = reservePaths({
+      read: tasks.map((task) => task.masterPath),
+      write: tasks.map((task) => task.targetPath),
+    });
+    if (typeof release === "string") {
+      props.onStatusMsg(release);
+      return;
+    }
     busyAction.set("hardlink");
     void (async () => {
       let failed = false;
@@ -558,6 +581,7 @@ export function DiskTreeDuplicatesPanel(props: {
         failed = true;
         props.onStatusMsg(err instanceof Error ? err.message : String(err));
       } finally {
+        release();
         if (hlJobId !== null) {
           FileSystem.releaseHardlinkDedupeJob(hlJobId);
         }
