@@ -207,13 +207,15 @@ export interface LocalizedBundledReleaseNotes {
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
   "0.5.7": {
-    date: "2026-12-21",
+    date: "2026-12-22",
     en: `### Added
 - **Rename cycling** — Inline rename moves through the list: Tab renames the next file or folder, Shift+Tab the previous one, wrapping at the ends.
 
 ### Changed
+- **Drag and drop** — Dropping files onto folders, panes, and tabs now moves them by default like Windows Explorer; hold Shift or Ctrl to copy, and sources that offer copy only stay droppable.
+- **Batch deletion** — A locked or failing item no longer aborts a delete or Recycle Bin move: the remaining items continue and the result reports removed versus failed counts.
 - **License notices** — Refreshed the bundled third-party copyright and license notices.
-- **Release reliability** — Desktop E2E suites retry once on failure, and builds pin the Windows image and Rust toolchain version.
+- **Release reliability** — Builds pin the Windows image and Rust toolchain version, and releases gate on type-check and build rather than on behavior tests.
 
 ### Fixed
 - **Release publishing** — The release tag is verified against the commit it points to, so annotated tags publish correctly instead of failing validation.`,
@@ -221,8 +223,10 @@ export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes>
 - **重命名循环** — 内联重命名支持连续操作：按 Tab 重命名下一个文件或文件夹，Shift+Tab 重命名上一个，到两端自动环绕。
 
 ### Changed
+- **拖放操作** — 将文件拖到文件夹、窗格或标签页上默认移动，与资源管理器一致；按住 Shift 或 Ctrl 改为复制，仅支持复制的来源仍可放入。
+- **批量删除** — 单个被占用或失败的项目不再中止整个删除或移入回收站：其余项目继续处理，结果提示已处理与失败的数量。
 - **许可声明** — 更新随附的第三方版权与许可声明。
-- **发布稳定性** — 桌面端 E2E 测试失败自动重跑一次；构建固定 Windows 镜像与 Rust 工具链版本。
+- **发布稳定性** — 构建固定 Windows 镜像与 Rust 工具链版本；发布以类型检查与构建为准，不再受行为测试阻塞。
 
 ### Fixed
 - **发布流程** — 发布标签按其指向的 commit 校验，annotated tag 不再被误判导致发布失败。`,
