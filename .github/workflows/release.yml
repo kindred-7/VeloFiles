@@ -55,8 +55,8 @@ jobs:
           # Annotated tags list the tag object first and its peeled commit (`^{}`) second.
           # Compare the commit the tag ultimately points at, not the tag object itself.
           $lines = $remote -split "`r?`n" | Where-Object { $_ }
-          $peeled = $lines | Where-Object { $_ -match '\^\{\}\s' } | Select-Object -First 1
-          $tip = $lines | Where-Object { $_ -notmatch '\^\{\}\s' } | Select-Object -First 1
+          $peeled = $lines | Where-Object { $_ -match '\^\{\}' } | Select-Object -First 1
+          $tip = $lines | Where-Object { $_ -notmatch '\^\{\}' } | Select-Object -First 1
           $tagLine = if ($peeled) { $peeled } else { $tip }
           $tagSha = if ($tagLine) { ($tagLine -split '\s+')[0] } else { "" }
           $testedSha = (git rev-parse "$env:GITHUB_SHA^{commit}").Trim()
