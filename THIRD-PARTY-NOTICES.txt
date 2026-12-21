@@ -1,6 +1,8 @@
 VeloFiles
 Based on https://github.com/shixiaozhong/VeloFiles
-Copyright (c) 2026 shixiaozhong. See LICENSE for the MIT license.
+Copyright (c) 2026 shixiaozhong
+Copyright (c) 2026 kindred-7
+See LICENSE for the MIT license.
 Selected file-operation changes through c645fc4 and uninstall hooks from 8839356.
 Independent releases and updates: https://github.com/kindred-7/VeloFiles
 
