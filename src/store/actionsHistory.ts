@@ -15,6 +15,7 @@ import {
   isNonDirectoryPath,
   isVirtualView,
   paneState,
+  paneVisibleEntries,
   primarySelectedEntry,
   refreshChangedPaths,
   selectedEntries,
@@ -601,6 +602,17 @@ export function commitInlineRename(rawName?: string): boolean {
     return false;
   }
   return true;
+}
+
+/** Tab/Shift+Tab while renaming: commit, then rename the next/previous visible entry, wrapping at the edges. */
+export function cycleInlineRename(delta: 1 | -1) {
+  const target = inlineRename();
+  if (!target) return;
+  const list = paneVisibleEntries(target.pane);
+  const idx = list.findIndex((e) => e.path === target.entry.path);
+  const next = idx === -1 ? undefined : list[(idx + delta + list.length) % list.length];
+  if (!commitInlineRename()) return;
+  if (next && next.path !== target.entry.path) startInlineRename(next, target.pane);
 }
 
 export function openRenameDialog(entry?: FileEntry, pane?: PaneId) {

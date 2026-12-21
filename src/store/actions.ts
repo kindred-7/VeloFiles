@@ -77,6 +77,7 @@ export {
   createFile,
   createFolder,
   createFolderAndRename,
+  cycleInlineRename,
   newFolderAction,
   openBatchRenameDialog,
   openRenameDialog,

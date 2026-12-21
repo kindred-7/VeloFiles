@@ -5,6 +5,8 @@ import { t } from "../i18n";
 import {
   cancelInlineRename,
   commitInlineRename,
+  cycleInlineRename,
+  inlineRename,
   inlineRenameDraft,
   setInlineRenameDraft,
 } from "../store";
@@ -17,8 +19,15 @@ export function renameSelectionEnd(name: string, isDir: boolean): number {
   return dot > 0 ? dot : name.length;
 }
 
-function InlineRenameEscapeKey() {
+function InlineRenameKeys() {
   keymap.bind("escape", () => cancelInlineRename(), { when: "always" });
+  keymap.bind(
+    {
+      tab: () => cycleInlineRename(1),
+      "shift+tab": () => cycleInlineRename(-1),
+    },
+    { when: "always", forFocus: true, overFocused: true },
+  );
   return null;
 }
 
@@ -89,7 +98,11 @@ export function InlineRenameInput(props: {
         }}
         onSubmit={() => commitInlineRename()}
         onBlur={() => {
-          if (hasFocused) commitInlineRename();
+          // Tab moves the rename to the next entry before this input unmounts;
+          // only commit while this entry is still the rename target.
+          if (hasFocused && inlineRename()?.entry.path === props.entry.path) {
+            commitInlineRename();
+          }
         }}
         multiline={isGrid}
         submitBehavior="blurAndSubmit"
@@ -99,7 +112,7 @@ export function InlineRenameInput(props: {
         testID="inline-rename-input"
         class={inputClass}
       />
-      <InlineRenameEscapeKey />
+      <InlineRenameKeys />
     </>
   );
 }
