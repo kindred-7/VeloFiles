@@ -206,6 +206,27 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.7": {
+    date: "2026-12-21",
+    en: `### Added
+- **Rename cycling** — Inline rename moves through the list: Tab renames the next file or folder, Shift+Tab the previous one, wrapping at the ends.
+
+### Changed
+- **License notices** — Refreshed the bundled third-party copyright and license notices.
+- **Release reliability** — Desktop E2E suites retry once on failure, and builds pin the Windows image and Rust toolchain version.
+
+### Fixed
+- **Release publishing** — The release tag is verified against the commit it points to, so annotated tags publish correctly instead of failing validation.`,
+    zh: `### Added
+- **重命名循环** — 内联重命名支持连续操作：按 Tab 重命名下一个文件或文件夹，Shift+Tab 重命名上一个，到两端自动环绕。
+
+### Changed
+- **许可声明** — 更新随附的第三方版权与许可声明。
+- **发布稳定性** — 桌面端 E2E 测试失败自动重跑一次；构建固定 Windows 镜像与 Rust 工具链版本。
+
+### Fixed
+- **发布流程** — 发布标签按其指向的 commit 校验，annotated tag 不再被误判导致发布失败。`,
+  },
   "0.5.6": {
     date: "2026-12-21",
     en: `### Changed

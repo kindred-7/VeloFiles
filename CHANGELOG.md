@@ -5,6 +5,18 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.7] - 2026-12-21
+
+### Added
+- **Rename cycling** — Inline rename moves through the list: Tab renames the next file or folder, Shift+Tab the previous one, wrapping at the ends.
+
+### Changed
+- **License notices** — Refreshed the bundled third-party copyright and license notices.
+- **Release reliability** — Desktop E2E suites retry once on failure, and builds pin the Windows image and Rust toolchain version.
+
+### Fixed
+- **Release publishing** — The release tag is verified against the commit it points to, so annotated tags publish correctly instead of failing validation.
+
 ## [0.5.6] - 2026-12-21
 
 ### Changed

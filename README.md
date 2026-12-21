@@ -104,6 +104,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 | `F5` / `Ctrl+R` | Refresh current directory |
 | `Ctrl+Shift+N` | Create new folder |
 | `F2` | Inline rename (1 item) or **Batch Rename** (2+ items) |
+| `Tab` / `Shift+Tab` | While renaming: rename the next / previous item in turn (wraps around) |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / Cut / Paste |
 | `Ctrl+Shift+C` | Copy selected file paths to clipboard |
 | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Undo / Redo file operation |

@@ -104,6 +104,7 @@ Get-FileHash .\VeloFiles-v0.2.0-windows-x64-setup.exe -Algorithm SHA256
 | `F5` / `Ctrl+R` | 刷新当前目录 |
 | `Ctrl+Shift+N` | 新建文件夹 |
 | `F2` | 单个文件内联重命名 / 选中 2+ 项打开 **批量重命名** |
+| `Tab` / `Shift+Tab` | 内联重命名时跳到下一个 / 上一个继续重命名（自动环绕） |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | 复制 / 剪切 / 粘贴 |
 | `Ctrl+Shift+C` | 复制选中文件的完整路径 |
 | `Ctrl+Z` / `Ctrl+Y`（`Ctrl+Shift+Z`） | 撤销 / 重做文件操作 |
