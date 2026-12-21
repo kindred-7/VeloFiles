@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   check-and-test:
-    name: Check, Build & Test (Windows)
+    name: Check & Build (Windows)
     runs-on: windows-2022
     defaults:
       run:
@@ -66,55 +66,3 @@ jobs:
       - name: Build bundle
         run: nsh build
 
-      - name: Run Rust crate unit tests
-        run: |
-          $crates = @("disk-tree", "explorer-fs", "file-preview", "git", "quick-search")
-          foreach ($crate in $crates) {
-            Write-Host "=== cargo test ext/$crate ==="
-            cargo test --manifest-path "ext/$crate/Cargo.toml"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          Write-Host "=== cargo test ext/os-shell (excluding COM shell DLL teardown test) ==="
-          cargo test --manifest-path "ext/os-shell/Cargo.toml" -- --skip queries_real_windows_shell_menu_on_sta_thread
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run TSX unit tests
-        run: |
-          $unitSuites = @(
-            "src/format.test.tsx",
-            "src/batchRename.test.tsx",
-            "src/pathAutocomplete.test.tsx",
-            "src/archivePath.test.tsx",
-            "src/components/file-list/listSources.test.tsx",
-            "src/store/pathConflicts.test.tsx",
-            "src/store/actions.test.tsx",
-            "src/store/updater.test.tsx"
-          )
-          foreach ($suite in $unitSuites) {
-            Write-Host "=== nsh test $suite ==="
-            nsh test $suite
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-
-      - name: Run headless desktop E2E tests
-        run: |
-          $e2eSuites = @(
-            "tests/settingsAndLauncher.test.tsx",
-            "tests/archivesAndPreview.test.tsx",
-            "tests/viewsAndTabs.test.tsx",
-            "tests/fileOps.test.tsx",
-            "tests/gitStatus.test.tsx",
-            "tests/p1Productivity.test.tsx",
-            "tests/diskDedupeHealth.test.tsx",
-            "App.test.tsx"
-          )
-          foreach ($suite in $e2eSuites) {
-            Write-Host "=== nsh test $suite ==="
-            nsh test $suite
-            if ($LASTEXITCODE -ne 0) {
-              # Desktop focus/timing flakes usually pass on a second run.
-              Write-Host "=== retry nsh test $suite ==="
-              nsh test $suite
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            }
-          }

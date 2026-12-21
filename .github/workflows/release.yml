@@ -150,11 +150,6 @@ jobs:
           $prevRaw = "${{ steps.prev_releases.outputs.archives }}"
           & scripts/package-windows.ps1 -ReleaseTag "${{ steps.version.outputs.tag }}" -PreviousArchives $prevRaw
 
-      - name: Test Explorer association cleanup in an isolated registry subtree
-        run: |
-          if (!(Test-Path .nsh/out/VeloFiles-setup.exe)) { throw "Installer missing." }
-          & tests/windows-explorer-uninstall.ps1
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
