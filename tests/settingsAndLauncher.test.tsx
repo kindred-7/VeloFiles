@@ -378,13 +378,15 @@ test("renders localized Simplified Chinese release notes aligned with CHANGELOG 
 
   await app.waitFor("id:release-notes-modal");
   const current = getBundledReleaseNotes(manifest.version, "zh-CN")!;
-  const [first, second] = parseReleaseNotesMarkdown(current.notes).sections[0].items;
+  const items = parseReleaseNotesMarkdown(current.notes).sections.flatMap((s) => s.items);
+  const first = items[0];
   await app.waitFor(`VeloFiles ${manifest.version} 的更新内容`);
   await app.waitFor(first.title);
   await app.waitFor("优化与变更");
   await app.waitFor("问题修复");
-  expect(app.spanStyle(`text:${first.title}`).italic).toBe(false);
-  expect(app.spanStyle(`text:${second.title}`).italic).toBe(false);
+  for (const item of items) {
+    expect(app.spanStyle(`text:${item.title}`).italic).toBe(false);
+  }
 
   await app.press("id:release-notes-close-btn");
   await app.waitFor("id:release-notes-modal", { state: "gone" });
