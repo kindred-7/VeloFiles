@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: write
     name: Build & Publish Windows Release
-    runs-on: windows-latest
+    runs-on: windows-2022
     defaults:
       run:
         shell: pwsh
@@ -52,7 +52,15 @@ jobs:
           }
           $remote = git ls-remote --tags origin "refs/tags/$tagName" "refs/tags/$tagName^{}"
           if ($LASTEXITCODE -ne 0) { throw "Cannot verify release tag." }
-          if ($remote -and !($remote -match "^$env:GITHUB_SHA\s")) {
+          # Annotated tags list the tag object first and its peeled commit (`^{}`) second.
+          # Compare the commit the tag ultimately points at, not the tag object itself.
+          $lines = $remote -split "`r?`n" | Where-Object { $_ }
+          $peeled = $lines | Where-Object { $_ -match '\^\{\}\s' } | Select-Object -First 1
+          $tip = $lines | Where-Object { $_ -notmatch '\^\{\}\s' } | Select-Object -First 1
+          $tagLine = if ($peeled) { $peeled } else { $tip }
+          $tagSha = if ($tagLine) { ($tagLine -split '\s+')[0] } else { "" }
+          $testedSha = (git rev-parse "$env:GITHUB_SHA^{commit}").Trim()
+          if ($tagSha -and $tagSha -ne $testedSha) {
             throw "The release tag does not point to the tested commit."
           }
           $isPrerelease = if ($tagName.Contains("-")) { "true" } else { "false" }
@@ -63,6 +71,9 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          # Pinned so new stable releases cannot break a green build; bump deliberately.
+          toolchain: "1.100.1"
 
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@v2

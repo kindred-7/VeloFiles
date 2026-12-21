@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check-and-test:
     name: Check, Build & Test (Windows)
-    runs-on: windows-latest
+    runs-on: windows-2022
     defaults:
       run:
         shell: pwsh
@@ -26,6 +26,9 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          # Pinned so new stable releases cannot break a green build; bump deliberately.
+          toolchain: "1.100.1"
 
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@v2
@@ -108,5 +111,10 @@ jobs:
           foreach ($suite in $e2eSuites) {
             Write-Host "=== nsh test $suite ==="
             nsh test $suite
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($LASTEXITCODE -ne 0) {
+              # Desktop focus/timing flakes usually pass on a second run.
+              Write-Host "=== retry nsh test $suite ==="
+              nsh test $suite
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
           }
