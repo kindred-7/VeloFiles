@@ -43,7 +43,7 @@
      };
      if let Some(previous) = previous
          && previous.state().events.contains(EventKind::FileDragLeave)
-@@ -230,19 +241,44 @@
+@@ -230,19 +241,57 @@
      if let Some(next) = next
          && next.state().events.contains(EventKind::FileDragEnter)
      {
@@ -65,18 +65,31 @@
  }
  
 -fn update(surface: &Surface, place: Place, point: &POINTL, effect: *mut DROPEFFECT) {
-+// Only file-transfer views opt into moves. Tags, new tabs and pins never
-+// acquire ownership of the source. Ctrl+Shift is reserved for shortcuts.
++// Transfer views move by default and copy on Shift or Ctrl. Tags, new tabs
++// and pins never acquire ownership of the source. Ctrl+Shift stays reserved.
 +fn transfer_effect(allowed: u32, keys: u32, transfer: bool) -> DROPEFFECT {
 +    const SHIFT: u32 = 4;
 +    const CONTROL: u32 = 8;
-+    let requested = if transfer && keys & SHIFT != 0 {
-+        if keys & CONTROL != 0 { return DROPEFFECT_NONE; }
-+        DROPEFFECT_MOVE
++    let requested = if transfer {
++        if keys & SHIFT != 0 && keys & CONTROL != 0 {
++            return DROPEFFECT_NONE;
++        }
++        if keys & (SHIFT | CONTROL) != 0 {
++            DROPEFFECT_COPY
++        } else {
++            DROPEFFECT_MOVE
++        }
 +    } else {
 +        DROPEFFECT_COPY
 +    };
-+    if allowed & requested.0 != 0 { requested } else { DROPEFFECT_NONE }
++    if allowed & requested.0 != 0 {
++        requested
++    } else if allowed & DROPEFFECT_COPY.0 != 0 {
++        // Sources such as browsers offer copy only; keep the drop usable.
++        DROPEFFECT_COPY
++    } else {
++        DROPEFFECT_NONE
++    }
 +}
 +
 +fn update(surface: &Surface, place: Place, point: &POINTL, effect: *mut DROPEFFECT, keys: MODIFIERKEYS_FLAGS) {
@@ -121,7 +134,7 @@
  }
  
  /// OLE's drag point (`point`, screen pixels) in the window's client area,
-@@ -591,7 +631,7 @@
+@@ -591,7 +644,7 @@
      fn DragEnter(
          &self,
          data: Ref<IDataObject>,
@@ -130,7 +143,7 @@
          point: &POINTL,
          effect: *mut DROPEFFECT,
      ) -> Result<()> {
-@@ -599,7 +639,7 @@
+@@ -599,7 +652,7 @@
              let (offered, payload) = data.as_ref().map(read_enter).unwrap_or_default();
              surface.file_drop.offered.set(offered);
              *surface.file_drop.payload.borrow_mut() = payload;
@@ -139,7 +152,7 @@
          } else if !effect.is_null() {
              // SAFETY: OLE's callback output pointer.
              unsafe { *effect = DROPEFFECT_NONE };
-@@ -609,12 +649,12 @@
+@@ -609,12 +662,12 @@
  
      fn DragOver(
          &self,
@@ -154,7 +167,7 @@
          } else if !effect.is_null() {
              // SAFETY: OLE's callback output pointer.
              unsafe { *effect = DROPEFFECT_NONE };
-@@ -634,12 +674,12 @@
+@@ -634,12 +687,12 @@
      fn Drop(
          &self,
          data: Ref<IDataObject>,
@@ -169,7 +182,7 @@
              let target = surface.file_drop.target.borrow().clone();
              let dropped = if target.is_some() {
                  data.as_ref().map(read_drop).unwrap_or_default()
-@@ -651,11 +691,21 @@
+@@ -651,11 +704,21 @@
                  && let Some((x, y)) = client_points(&surface, self.place(), point)
              {
                  let page_position = nsh_core::prelude::point(Points(x), Points(y));

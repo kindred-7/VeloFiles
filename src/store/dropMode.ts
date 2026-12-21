@@ -17,7 +17,7 @@ export function internalDropMode(
   return target && paths.some((path) => volume(path) !== target) ? "copy" : "move";
 }
 
-/** The Windows OLE adapter adds this marker only for Shift + an allowed MOVE. */
+/** The Windows OLE adapter marks an allowed MOVE on transfer views; Shift or Ctrl requests a copy. */
 export function externalDropMode(types: readonly string[] = []): TransferKind {
   return types.includes("application/x-velofiles-move") ? "move" : "copy";
 }
