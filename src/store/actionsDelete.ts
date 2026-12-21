@@ -70,6 +70,7 @@ export async function promptPermanentDeleteFallback(
 export interface DeleteJobOutcome {
   cancelled: boolean;
   removedTopLevel: string[];
+  failedTopLevel: string[];
   error: string | null;
 }
 
@@ -98,11 +99,16 @@ export async function runPermanentDeleteJob(
     }),
   );
   if (!finalSnap) {
-    return { cancelled: true, removedTopLevel: [], error: null };
+    return { cancelled: true, removedTopLevel: [], failedTopLevel: [], error: null };
   }
+  const removedTopLevel = finalSnap.removedTopLevel;
   return {
     cancelled: finalSnap.state === "cancelled",
-    removedTopLevel: finalSnap.removedTopLevel,
+    removedTopLevel,
+    failedTopLevel:
+      finalSnap.state === "cancelled"
+        ? []
+        : paths.filter((p) => !removedTopLevel.includes(p)),
     error: finalSnap.error ?? null,
   };
 }
@@ -110,6 +116,7 @@ export async function runPermanentDeleteJob(
 export interface TrashJobOutcome {
   cancelled: boolean;
   removedTopLevel: string[];
+  failedTopLevel: string[];
   error: string | null;
 }
 
@@ -147,13 +154,16 @@ export async function runTrashJob(
     }),
   );
   if (!finalSnap) {
-    return { cancelled: true, removedTopLevel: [], error: null };
+    return { cancelled: true, removedTopLevel: [], failedTopLevel: [], error: null };
   }
   const cancelled = finalSnap.state === "cancelled";
   const error = finalSnap.error ?? null;
+  const failedTopLevel = cancelled || error ? [] : (finalSnap.failedItems ?? []);
   const removedTopLevel =
-    cancelled || error ? await confirmedTrashedPaths(paths) : paths;
-  return { cancelled, removedTopLevel, error };
+    cancelled || error
+      ? await confirmedTrashedPaths(paths)
+      : paths.filter((p) => !failedTopLevel.includes(p));
+  return { cancelled, removedTopLevel, failedTopLevel, error };
 }
 
 export async function confirmDelete(overrideEntries?: FileEntry[], permanent = false) {
@@ -191,6 +201,7 @@ export async function confirmDelete(overrideEntries?: FileEntry[], permanent = f
   let deletedPermanently = permanent;
   let cancelled = false;
   let removedPaths: string[] = [];
+  let failedPaths: string[] = [];
   let deleteErr: string | null = null;
   const operation = beginOperation(permanent ? "delete" : "trash", { hidden: true });
   try {
@@ -198,11 +209,13 @@ export async function confirmDelete(overrideEntries?: FileEntry[], permanent = f
       const res = await runPermanentDeleteJob(paths, targetLabel, origin);
       cancelled = res.cancelled;
       removedPaths = res.removedTopLevel;
+      failedPaths = res.failedTopLevel;
       deleteErr = res.error;
     } else {
       const trashRes = await runTrashJob(paths, targetLabel, origin);
       cancelled = trashRes.cancelled;
       removedPaths = trashRes.removedTopLevel;
+      failedPaths = trashRes.failedTopLevel;
       if (trashRes.error) {
         const fallback = parseRecycleFallbackError(trashRes.error);
         if (!fallback) {
@@ -220,12 +233,13 @@ export async function confirmDelete(overrideEntries?: FileEntry[], permanent = f
           const permRes = await runPermanentDeleteJob(paths, targetLabel, origin);
           cancelled = permRes.cancelled;
           removedPaths = permRes.removedTopLevel;
+          failedPaths = permRes.failedTopLevel;
           deletedPermanently = true;
           deleteErr = permRes.error;
         }
       }
     }
-    if (removedPaths.length > 0 || cancelled || deleteErr) {
+    if (removedPaths.length > 0 || failedPaths.length > 0 || cancelled || deleteErr) {
       invalidateFolderSizesForPaths(removedPaths.length > 0 ? removedPaths : paths);
       batch(() => {
         if (removedPaths.length > 0) {
@@ -234,7 +248,9 @@ export async function confirmDelete(overrideEntries?: FileEntry[], permanent = f
             clearTagsUnderPaths(removedPaths);
           }
         }
-        refreshChangedPaths(cancelled || deleteErr ? paths : removedPaths);
+        refreshChangedPaths(
+          cancelled || deleteErr || failedPaths.length > 0 ? paths : removedPaths,
+        );
         if (!deletedPermanently && removedPaths.length > 0) bumpTrashVersion();
       });
     }
@@ -247,17 +263,33 @@ export async function confirmDelete(overrideEntries?: FileEntry[], permanent = f
       );
       return;
     }
-    showNotice(
-      deletedPermanently
-        ? targets.length === 1
-          ? t("actions.deletedPermOne")
-          : t("actions.deletedPermMany", { count: targets.length })
-        : targets.length === 1
-          ? t("actions.trashedOne")
-          : t("actions.trashedMany", { count: targets.length }),
-      false,
-      origin.ui,
-    );
+    if (failedPaths.length > 0) {
+      showNotice(
+        deletedPermanently
+          ? t("actions.deletedPermPartial", {
+              ok: removedPaths.length,
+              fail: failedPaths.length,
+            })
+          : t("actions.trashedPartial", {
+              ok: removedPaths.length,
+              fail: failedPaths.length,
+            }),
+        false,
+        origin.ui,
+      );
+    } else {
+      showNotice(
+        deletedPermanently
+          ? targets.length === 1
+            ? t("actions.deletedPermOne")
+            : t("actions.deletedPermMany", { count: targets.length })
+          : targets.length === 1
+            ? t("actions.trashedOne")
+            : t("actions.trashedMany", { count: targets.length }),
+        false,
+        origin.ui,
+      );
+    }
   } catch (err) {
     failed = true;
     showNotice(err instanceof Error ? err.message : String(err), true, origin.ui);

@@ -18,6 +18,8 @@ struct DeleteSnapshot {
     current_name: String,
     removed_top_level: Vec<String>,
     error: Option<String>,
+    /// First recorded per-item failure message, surfaced only when nothing was deleted.
+    failure_message: Option<String>,
 }
 
 struct DeleteJob {
@@ -30,6 +32,16 @@ struct DeleteJob {
     total_bytes: Arc<AtomicU64>,
     deleted_bytes: Arc<AtomicU64>,
     snapshot: Mutex<DeleteSnapshot>,
+}
+
+impl DeleteJob {
+    fn record_failure(&self, message: String) {
+        if let Ok(mut snap) = self.snapshot.lock()
+            && snap.failure_message.is_none()
+        {
+            snap.failure_message = Some(message);
+        }
+    }
 }
 
 enum DeleteStop {
@@ -259,8 +271,8 @@ fn scan_top_level_plan(raw_path: String, job: &DeleteJob) -> Result<TopLevelPlan
     Ok(plan)
 }
 
-fn remove_leaf(leaf: &LeafEntry, job: &DeleteJob, abort: Option<&AtomicBool>) -> Result<(), DeleteStop> {
-    if job.cancel.load(Ordering::Relaxed) || abort.is_some_and(|a| a.load(Ordering::Relaxed)) {
+fn remove_leaf(leaf: &LeafEntry, job: &DeleteJob) -> Result<(), DeleteStop> {
+    if job.cancel.load(Ordering::Relaxed) {
         return Err(DeleteStop::Cancelled);
     }
     maybe_update_current_name(job, &leaf.path);
@@ -285,17 +297,20 @@ fn remove_leaf(leaf: &LeafEntry, job: &DeleteJob, abort: Option<&AtomicBool>) ->
                 if let Err(e2) = retry
                     && e2.kind() != std::io::ErrorKind::NotFound
                 {
-                    return Err(DeleteStop::Error(format!(
+                    // Keep the locked item and continue with the rest.
+                    job.record_failure(format!(
                         "Could not delete “{}”: {e2}",
                         leaf.path.display()
-                    )));
+                    ));
+                    return Ok(());
                 }
             }
             _ => {
-                return Err(DeleteStop::Error(format!(
+                job.record_failure(format!(
                     "Could not delete “{}”: {e}",
                     leaf.path.display()
-                )));
+                ));
+                return Ok(());
             }
         }
     }
@@ -322,17 +337,20 @@ fn remove_empty_dir(dir_path: &Path, job: &DeleteJob) -> Result<(), DeleteStop> 
                 if let Err(e2) = fs::remove_dir(fs_path.as_ref())
                     && e2.kind() != std::io::ErrorKind::NotFound
                 {
-                    return Err(DeleteStop::Error(format!(
+                    // The folder still holds an undeletable child; keep it and move on.
+                    job.record_failure(format!(
                         "Could not delete “{}”: {e2}",
                         dir_path.display()
-                    )));
+                    ));
+                    return Ok(());
                 }
             }
             _ => {
-                return Err(DeleteStop::Error(format!(
+                job.record_failure(format!(
                     "Could not delete “{}”: {e}",
                     dir_path.display()
-                )));
+                ));
+                return Ok(());
             }
         }
     }
@@ -356,18 +374,16 @@ fn delete_leaves_parallel(leaves: &[LeafEntry], job: &DeleteJob) -> Result<(), D
     let worker_count = choose_delete_worker_count(leaves.len());
     if worker_count <= 1 {
         for leaf in leaves {
-            remove_leaf(leaf, job, None)?;
+            remove_leaf(leaf, job)?;
         }
         return Ok(());
     }
 
     let next_idx = AtomicUsize::new(0);
-    let abort = AtomicBool::new(false);
-    let first_err: Mutex<Option<DeleteStop>> = Mutex::new(None);
 
     let run_worker = || {
         loop {
-            if abort.load(Ordering::Relaxed) || job.cancel.load(Ordering::Relaxed) {
+            if job.cancel.load(Ordering::Relaxed) {
                 break;
             }
             let start = next_idx.fetch_add(DELETE_WORKER_BATCH_SIZE, Ordering::Relaxed);
@@ -376,13 +392,7 @@ fn delete_leaves_parallel(leaves: &[LeafEntry], job: &DeleteJob) -> Result<(), D
             }
             let end = (start + DELETE_WORKER_BATCH_SIZE).min(leaves.len());
             for leaf in &leaves[start..end] {
-                if let Err(stop) = remove_leaf(leaf, job, Some(&abort)) {
-                    abort.store(true, Ordering::Relaxed);
-                    if let Ok(mut guard) = first_err.lock()
-                        && guard.is_none()
-                    {
-                        *guard = Some(stop);
-                    }
+                if remove_leaf(leaf, job).is_err() {
                     return;
                 }
             }
@@ -396,11 +406,6 @@ fn delete_leaves_parallel(leaves: &[LeafEntry], job: &DeleteJob) -> Result<(), D
         run_worker();
     });
 
-    if let Ok(mut guard) = first_err.lock()
-        && let Some(stop) = guard.take()
-    {
-        return Err(stop);
-    }
     if job.cancel.load(Ordering::Relaxed) {
         return Err(DeleteStop::Cancelled);
     }
@@ -429,9 +434,13 @@ fn run_delete_job(job: Arc<DeleteJob>, paths: Vec<String>) {
     for raw in paths {
         match scan_top_level_plan(raw, &job) {
             Ok(plan) => plans.push(plan),
-            Err(stop) => {
-                finish_with_stop(&job, stop);
+            Err(DeleteStop::Cancelled) => {
+                finish_with_stop(&job, DeleteStop::Cancelled);
                 return;
+            }
+            Err(DeleteStop::Error(msg)) => {
+                // One unreadable top-level item must not block the rest.
+                job.record_failure(msg);
             }
         }
     }
@@ -449,13 +458,22 @@ fn run_delete_job(job: Arc<DeleteJob>, paths: Vec<String>) {
                 return;
             }
         }
-        if let Ok(mut snap) = job.snapshot.lock() {
+        // A top-level item that still exists was kept (e.g. it holds a locked file).
+        if fs::symlink_metadata(to_fs_path(Path::new(&plan.raw_path)).as_ref()).is_ok() {
+            job.record_failure(format!("Could not delete “{}”.", plan.raw_path));
+        } else if let Ok(mut snap) = job.snapshot.lock() {
             snap.removed_top_level.push(plan.raw_path.clone());
         }
     }
 
     if let Ok(mut snap) = job.snapshot.lock() {
-        snap.state = TransferJobState::Done;
+        if snap.removed_top_level.is_empty() && snap.failure_message.is_some() {
+            // Nothing was removed: surface the first per-item failure as the job error.
+            snap.state = TransferJobState::Error;
+            snap.error = snap.failure_message.take();
+        } else {
+            snap.state = TransferJobState::Done;
+        }
         snap.current_name.clear();
     }
 }
@@ -480,6 +498,7 @@ pub fn start_delete_job(paths: Vec<String>) -> u32 {
             current_name: initial_name,
             removed_top_level: Vec::new(),
             error: None,
+            failure_message: None,
         }),
     });
 
