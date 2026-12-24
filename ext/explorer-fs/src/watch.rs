@@ -3,11 +3,13 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::types::DirMove;
+
 #[cfg(windows)]
 use std::collections::HashMap;
 
 #[cfg(windows)]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::thread::{self, JoinHandle};
 
@@ -17,6 +19,11 @@ static TAKEN_SEQ: AtomicU64 = AtomicU64::new(0);
 fn dirty_dirs() -> &'static Mutex<HashSet<String>> {
     static DIRTY: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     DIRTY.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn moved_dirs() -> &'static Mutex<Vec<DirMove>> {
+    static MOVED: OnceLock<Mutex<Vec<DirMove>>> = OnceLock::new();
+    MOVED.get_or_init(|| Mutex::new(Vec::new()))
 }
 
 fn normalize_key(path: &str) -> String {
@@ -69,6 +76,37 @@ mod win {
         Ok(hash.finish())
     }
 
+    type DirIdentity = (u32, u64);
+
+    const MAX_RELOC_ATTEMPTS: u32 = 20;
+
+    /// Identity of the entry itself (never its link target), so a renamed directory or
+    /// junction matches the parent enumeration exactly.
+    fn file_identity(path: &Path) -> Option<DirIdentity> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        Some((meta.volume_serial_number()?, meta.file_index()?))
+    }
+
+    /// Finds `id` among the direct children of `parent`, without following reparse points.
+    fn find_by_identity(parent: &Path, id: DirIdentity) -> Option<PathBuf> {
+        for entry in std::fs::read_dir(parent).ok()?.flatten() {
+            if let Ok(meta) = entry.metadata()
+                && let (Some(vol), Some(idx)) =
+                    (meta.volume_serial_number(), meta.file_index())
+                && (vol, idx) == id
+            {
+                return Some(entry.path());
+            }
+        }
+        None
+    }
+
+    fn record_dir_move(from: String, to: String) {
+        if let Ok(mut moved) = moved_dirs().lock() {
+            moved.push(DirMove { from, to });
+        }
+    }
+
     pub(super) struct DirWatcher {
         stop_flag: Arc<AtomicBool>,
         thread: JoinHandle<()>,
@@ -76,7 +114,7 @@ mod win {
 
     impl DirWatcher {
         pub(super) fn spawn(path: String, key: String) -> Option<Self> {
-            let path = Path::new(&path).to_owned();
+            let mut path = Path::new(&path).to_owned();
             let stop_flag = Arc::new(AtomicBool::new(false));
             let stop = stop_flag.clone();
             let thread = thread::Builder::new()
@@ -84,9 +122,38 @@ mod win {
                 .spawn(move || {
                     let mut previous = None;
                     let mut stamp = None;
+                    let mut identity: Option<DirIdentity> = None;
+                    let mut reloc_attempts: u32 = 0;
                     let mut next_scan = Instant::now();
                     while !stop.load(Ordering::Acquire) {
-                        let current = path.metadata().and_then(|m| m.modified()).ok();
+                        let meta = path.metadata().ok();
+                        let current = meta.as_ref().and_then(|m| m.modified());
+                        if meta.is_some() {
+                            if let Some(id) = file_identity(&path) {
+                                identity = Some(id);
+                            }
+                        } else if identity.is_some() && reloc_attempts < MAX_RELOC_ATTEMPTS {
+                            // The watched directory itself stopped resolving: look for it
+                            // under its parent before giving up, so renames made by other
+                            // apps keep the watch on the same folder.
+                            reloc_attempts += 1;
+                            if let (Some(id), Some(parent)) = (identity, path.parent()) {
+                                if let Some(found) = find_by_identity(parent, id) {
+                                    if let (Some(old_s), Some(new_s)) = (
+                                        path.to_str().map(str::to_owned),
+                                        found.to_str().map(str::to_owned),
+                                    ) {
+                                        if old_s != new_s {
+                                            record_dir_move(old_s, new_s.clone());
+                                            mark_dirty(&key);
+                                            mark_dirty(&normalize_key(&new_s));
+                                        }
+                                    }
+                                    path = found;
+                                    reloc_attempts = 0;
+                                }
+                            }
+                        }
                         if stamp != current || Instant::now() >= next_scan {
                             let start = Instant::now();
                             let state = snapshot(&path, &stop).ok();
@@ -260,6 +327,16 @@ pub fn take_dir_changes() -> Vec<String> {
     }
 }
 
+/// Drains and returns watched directories that were renamed or moved within their parent
+/// since the last call. Each pair carries the path as watched and the path found by file
+/// identity, so callers can follow a folder that other applications renamed.
+pub fn take_dir_moves() -> Vec<DirMove> {
+    match moved_dirs().lock() {
+        Ok(mut list) if !list.is_empty() => list.drain(..).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Stops active directory watchers whose root equals or is nested under any path in `paths`,
 /// releasing Windows directory handles synchronously before deletion without disturbing unrelated watchers.
 pub fn unwatch_under(paths: &[String]) {
@@ -319,5 +396,8 @@ pub fn stop_all_watchers() {
     }
     if let Ok(mut set) = dirty_dirs().lock() {
         set.clear();
+    }
+    if let Ok(mut moved) = moved_dirs().lock() {
+        moved.clear();
     }
 }

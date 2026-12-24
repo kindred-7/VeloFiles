@@ -18,6 +18,7 @@ mod open_in_folder;
 mod os_info;
 mod packaged_verbs;
 mod quick_access;
+mod shell_notify;
 mod sort;
 mod sta;
 mod thumbnails;
@@ -32,6 +33,7 @@ pub use drag_out::ExternalDragResult;
 pub use drives::DriveInfo;
 pub use icons::{SystemIconRequest, SystemIconResult};
 pub use quick_access::PinnedFolder;
+pub use shell_notify::ShellDirMove;
 pub use thumbnails::ShellThumbnailInfo;
 pub use trash::{TrashItem, TrashJobProgress};
 
@@ -66,6 +68,18 @@ impl OsShell {
         return file_clipboard::sequence();
         #[cfg(not(windows))]
         return 0;
+    }
+
+    /// Starts listening for shell rename/move notifications so open folders can follow
+    /// renames and moves made by other applications. Idempotent, and keeps running while
+    /// the app is backgrounded so events queue up instead of being lost.
+    pub fn start_watch() {
+        shell_notify::start_watch();
+    }
+
+    /// Drains and returns rename/move pairs reported by the shell since the last call.
+    pub fn take_dir_moves() -> Vec<ShellDirMove> {
+        shell_notify::take_dir_moves()
     }
 
     /// Lists mounted drives / root volumes with capacity and free space.

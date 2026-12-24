@@ -20,8 +20,8 @@ use nsh_core::prelude::*;
 pub use archive::ArchiveFormat;
 pub use properties::EntryProperties;
 pub use types::{
-    ArchiveJobKind, ArchiveJobProgress, CleanupStage, ConflictPolicy, DeleteJobProgress,
-    DirListing, ExtractConflictItem, ExtractConflictRule, FileEntry, FileKind, FolderSizeEntry,
+    ArchiveJobKind, ArchiveJobProgress, CleanupStage, ConflictPolicy, DeleteJobProgress, DirListing,
+    DirMove, ExtractConflictItem, ExtractConflictRule, FileEntry, FileKind, FolderSizeEntry,
     FolderSizeJobProgress, HardlinkFailure, HardlinkJobProgress, HardlinkTaskItem, PathSegment,
     QuickAccessItem, TransferCleanup, TransferJobProgress, TransferJobState, TransferKind,
     TransferLinkIssue, TransferPair, TransferPlanItem, TransferResult,
@@ -611,6 +611,12 @@ impl FileSystem {
     /// Drains and returns normalized paths of watched directories that changed since the last call.
     pub fn take_dir_changes() -> Vec<String> {
         watch::take_dir_changes()
+    }
+
+    /// Drains and returns watched directories renamed or moved within their parent since the
+    /// last call, matched by file identity so browsing follows the folder to its new name.
+    pub fn take_dir_moves() -> Vec<DirMove> {
+        watch::take_dir_moves()
     }
 
     /// Stops all active directory watchers and releases their OS handles.

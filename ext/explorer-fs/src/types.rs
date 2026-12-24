@@ -105,6 +105,15 @@ pub struct TransferPair {
     pub cleanup: Option<TransferCleanup>,
 }
 
+/// A watched directory that was renamed or moved within its parent, matched by file identity.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DirMove {
+    /// Path as watched before the move.
+    pub from: String,
+    /// Location of the same directory after the move.
+    pub to: String,
+}
+
 /// Operation to apply to the selected entries.
 #[derive(Clone, Copy, PropEnum)]
 pub enum TransferKind {

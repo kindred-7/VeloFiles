@@ -1,6 +1,9 @@
 import { batch } from "nsh";
 import { FileSystem } from "explorer-fs";
-import { getAllTabsStores, isNonDirectoryPath } from "./tabs";
+import { OsShell } from "os-shell";
+import { invalidateFolderSizesForPaths } from "./folderSizes";
+import { migrateMovedTags } from "./tags";
+import { getAllTabsStores, isNonDirectoryPath, refreshChangedPaths, type TabsStore } from "./tabs";
 
 function normalizeWatchKey(path: string): string {
   const trimmed = path.trim().replace(/\//g, "\\").toLowerCase();
@@ -10,6 +13,16 @@ function normalizeWatchKey(path: string): string {
 
 let dirWatchTimer: ReturnType<typeof setInterval> | null = null;
 let lastWatchedKeySignature = "";
+
+/** Follows a folder other apps renamed: rewrites open tab paths and keeps their state. */
+function followDirMove(move: { from: string; to: string }, stores: TabsStore[]) {
+  for (const store of stores) {
+    store.remapMovedPath(move.from, move.to);
+  }
+  migrateMovedTags([{ from: move.from, to: move.to }]);
+  invalidateFolderSizesForPaths([move.from, move.to]);
+  refreshChangedPaths([move.from, move.to], { refreshDrives: false });
+}
 
 /** Stops all active OS directory watchers and clears the poll interval. */
 export function stopDirWatchers() {
@@ -23,6 +36,9 @@ export function stopDirWatchers() {
 
 /** Syncs directory monitors with the active tab's visible pane(s). */
 export function syncDirWatchers(paused = false) {
+  // Shell rename notifications stay registered while backgrounded so queued
+  // moves survive until the poll below drains them again.
+  OsShell.startWatch();
   if (paused) {
     if (lastWatchedKeySignature !== "" || dirWatchTimer !== null) {
       stopDirWatchers();
@@ -67,11 +83,15 @@ export function syncDirWatchers(paused = false) {
 
   if (dirWatchTimer === null) {
     dirWatchTimer = setInterval(() => {
+      const moves = [...FileSystem.takeDirMoves(), ...OsShell.takeDirMoves()];
       const changed = FileSystem.takeDirChanges();
-      if (changed.length === 0) return;
+      if (moves.length === 0 && changed.length === 0) return;
       const dirty = new Set(changed);
       const currentStores = getAllTabsStores();
       batch(() => {
+        for (const move of moves) {
+          followDirMove(move, currentStores);
+        }
         for (const store of currentStores) {
           const cur = store.activeTab();
           const leftDirty =

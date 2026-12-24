@@ -12,6 +12,7 @@ import { migrateMovedTags, retainedSourceTags } from "./tags";
 import {
   activePane,
   bumpTrashVersion,
+  getAllTabsStores,
   isNonDirectoryPath,
   isVirtualView,
   paneState,
@@ -133,7 +134,11 @@ function executeTwoPhaseRenames(items: { from: string; toName: string }[]): Tran
       const finalPath = FileSystem.renameEntry(s.tempPath, s.toName);
       finished.push({ originalFrom: s.originalFrom, tempPath: s.tempPath, finalPath });
     }
-    return finished.map((f) => ({ from: f.originalFrom, to: f.finalPath }));
+    const pairs = finished.map((f) => ({ from: f.originalFrom, to: f.finalPath }));
+    for (const pair of pairs) {
+      for (const store of getAllTabsStores()) store.remapMovedPath(pair.from, pair.to);
+    }
+    return pairs;
   } catch (err) {
     for (let i = finished.length - 1; i >= 0; i--) {
       const f = finished[i];
@@ -507,6 +512,7 @@ export function renameEntry(
         const affectedPaths = [entry.path, renamed];
         invalidateFolderSizesForPaths(affectedPaths);
         migrateMovedTags(pairs);
+        for (const store of getAllTabsStores()) store.remapMovedPath(entry.path, renamed);
         pushUndo(historyRecord("rename", pairs));
         refreshChangedPaths(affectedPaths, { refreshDrives: false });
       }

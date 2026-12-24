@@ -1491,6 +1491,63 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     );
   }
 
+  /** Rewrites every tab path at or under `from` to `to` after the folder was renamed or moved. */
+  function remapMovedPath(from: string, to: string): boolean {
+    const fromKey = normalizePathKey(from);
+    const toKey = normalizePathKey(to);
+    if (!fromKey || !toKey || fromKey === toKey) return false;
+
+    function remapPath(path: string): string {
+      const key = normalizePathKey(path);
+      if (key === fromKey) return to;
+      if (key.startsWith(fromKey + "\\")) {
+        // Slice the original string so children keep their own casing.
+        return to + path.slice(path.length - (key.length - fromKey.length));
+      }
+      return path;
+    }
+
+    function remapPane(p: PaneState): PaneState {
+      const path = remapPath(p.path);
+      const history = p.history.map(remapPath);
+      const selectedPaths = p.selectedPaths.map(remapPath);
+      const selectionAnchor = p.selectionAnchor ? remapPath(p.selectionAnchor) : null;
+      const selectionFocus = p.selectionFocus ? remapPath(p.selectionFocus) : null;
+      const unchanged =
+        path === p.path &&
+        selectionAnchor === p.selectionAnchor &&
+        selectionFocus === p.selectionFocus &&
+        history.every((item, i) => item === p.history[i]) &&
+        selectedPaths.every((item, i) => item === p.selectedPaths[i]);
+      return unchanged
+        ? p
+        : { ...p, path, history, selectedPaths, selectionAnchor, selectionFocus };
+    }
+
+    let changed = false;
+    const nextTabs = _tabs().map((tab) => {
+      const left = remapPane(tab.left);
+      const right = remapPane(tab.right);
+      if (left === tab.left && right === tab.right) return tab;
+      changed = true;
+      return { ...tab, left, right };
+    });
+    const nextClosed = _closedTabs().map((entry) => {
+      const leftPath = remapPath(entry.leftPath);
+      const rightPath = remapPath(entry.rightPath);
+      if (leftPath === entry.leftPath && rightPath === entry.rightPath) return entry;
+      changed = true;
+      return { ...entry, leftPath, rightPath };
+    });
+    if (!changed) return false;
+    batch(() => {
+      _tabs.set(nextTabs);
+      _closedTabs.set(nextClosed);
+    });
+    schedulePersistTabSession();
+    return true;
+  }
+
   function clearSelection(targetPane?: PaneId) {
     const pane = targetPane ?? activePane();
     updatePane(pane, (p) =>
@@ -1652,6 +1709,7 @@ export function createTabsStore(options: CreateTabsStoreOptions) {
     moveSelection,
     selectEdge,
     removePathsFromSelection,
+    remapMovedPath,
     clearSelection,
     selectAll,
     setEditingPath,
