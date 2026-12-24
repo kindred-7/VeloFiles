@@ -107,6 +107,9 @@ jobs:
       - name: Type-check before packaging
         run: |
           nsh --version
+          # First pass materializes the nshms packages and the generated Rust
+          # workspace; it may fail before the manifest pin below is applied.
+          nsh check
           & scripts/prepare-nsh-windows.ps1
           nsh check
 

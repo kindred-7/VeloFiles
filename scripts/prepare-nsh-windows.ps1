@@ -60,3 +60,17 @@ foreach ($workspace in 'rust', 'rust-describe') {
     [IO.File]::WriteAllText($lock, $after)
   }
 }
+
+# The icon crates declare an open "nsh-core" requirement (">=0.7"). A fresh
+# Cargo resolution can pick up a newer nsh-core alongside the pinned one and
+# fail the generated describe harness with two incompatible Registry types.
+# Bound the cached manifests to the pinned toolchain version.
+$nshms = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE '.nsh\nshms' } else { Join-Path $HOME '.nsh\nshms' }
+foreach ($manifest in Get-ChildItem (Join-Path $nshms 'nsh-icon*/*/Cargo.toml') -ErrorAction SilentlyContinue) {
+  $before = [IO.File]::ReadAllText($manifest.FullName)
+  $after = [regex]::Replace($before, '(?m)^version = ">=0\.7"\r?$', 'version = "=0.10.1"')
+  if ($after -cne $before) {
+    Copy-Item -LiteralPath $manifest.FullName -Destination "$($manifest.FullName).$([guid]::NewGuid()).bak"
+    [IO.File]::WriteAllText($manifest.FullName, $after)
+  }
+}
