@@ -83,18 +83,51 @@ mod win {
     /// Identity of the entry itself (never its link target), so a renamed directory or
     /// junction matches the parent enumeration exactly.
     fn file_identity(path: &Path) -> Option<DirIdentity> {
-        let meta = std::fs::symlink_metadata(path).ok()?;
-        Some((meta.volume_serial_number()?, meta.file_index()?))
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_FLAG_BACKUP_SEMANTICS,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            GetFileInformationByHandle, OPEN_EXISTING,
+        };
+        use windows::core::PCWSTR;
+
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateFileW(
+                PCWSTR(wide.as_ptr()),
+                0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                None,
+            )
+        }
+        .ok()?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        let ok = unsafe { GetFileInformationByHandle(handle, &mut info) }.is_ok();
+        let _ = unsafe { CloseHandle(handle) };
+        if !ok {
+            return None;
+        }
+        Some((
+            info.dwVolumeSerialNumber,
+            (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+        ))
     }
 
-    /// Finds `id` among the direct children of `parent`, without following reparse points.
+    /// Finds `id` among the directory children of `parent`, without following reparse points.
     fn find_by_identity(parent: &Path, id: DirIdentity) -> Option<PathBuf> {
         for entry in std::fs::read_dir(parent).ok()?.flatten() {
-            if let Ok(meta) = entry.metadata()
-                && let (Some(vol), Some(idx)) =
-                    (meta.volume_serial_number(), meta.file_index())
-                && (vol, idx) == id
-            {
+            if !entry.metadata().map(|m| m.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            if file_identity(&entry.path()) == Some(id) {
                 return Some(entry.path());
             }
         }
@@ -127,10 +160,10 @@ mod win {
                     let mut next_scan = Instant::now();
                     while !stop.load(Ordering::Acquire) {
                         let meta = path.metadata().ok();
-                        let current = meta.as_ref().and_then(|m| m.modified());
+                        let current = meta.as_ref().and_then(|m| m.modified().ok());
                         if meta.is_some() {
-                            if let Some(id) = file_identity(&path) {
-                                identity = Some(id);
+                            if identity.is_none() {
+                                identity = file_identity(&path);
                             }
                         } else if identity.is_some() && reloc_attempts < MAX_RELOC_ATTEMPTS {
                             // The watched directory itself stopped resolving: look for it
