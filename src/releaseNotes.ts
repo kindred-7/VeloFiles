@@ -206,6 +206,13 @@ export interface LocalizedBundledReleaseNotes {
 
 /** Bundled fallback changelog notes (EN + ZH) aligned with CHANGELOG.md when not read from disk. */
 export const BUNDLED_RELEASE_NOTES: Record<string, LocalizedBundledReleaseNotes> = {
+  "0.5.8": {
+    date: "2026-12-24",
+    en: `### Fixed
+- **Open folder renamed externally** — A folder open in a tab that another application renames or moves no longer keeps its stale name and an error view: the tab title, address bar, and file list follow it to its new location. Moves across parent folders, renames of ancestor folders, and changes made while the app is in the background are tracked too, and internal renames (F2, batch rename, undo) stay in sync across windows and tabs.`,
+    zh: `### Fixed
+- **外部改名跟随** — 在其他应用中重命名或移动程序里打开的文件夹后，不再残留旧名称并显示错误：标签标题、地址栏与内容区会跟随到新位置。跨父目录移动、上级目录改名以及程序在后台期间发生的改名也能正确跟随；内部 F2、批量与撤销重命名同样在多窗口多标签间保持同步。`,
+  },
   "0.5.7": {
     date: "2026-12-22",
     en: `### Added
