@@ -4,6 +4,11 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本（Semantic Versioning）](https://semver.org/lang/zh-CN/)。
 
+## [0.5.9] - 2026-12-25
+
+### Added
+- **桌面“此电脑”** — “启动与系统集成”新增开关，双击桌面上的“此电脑”图标改为打开 VeloFiles 而不是系统文件资源管理器；关闭开关即还原，卸载时同样恢复系统默认。
+
 ## [0.5.8] - 2026-12-24
 
 ### Fixed

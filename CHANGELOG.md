@@ -5,6 +5,11 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.9] - 2026-12-25
+
+### Added
+- **Desktop This PC** — A new toggle under Startup & Windows integration makes double-clicking the This PC icon on the desktop open VeloFiles instead of Windows File Explorer. Turning it off restores Explorer, and uninstalling reverts it too.
+
 ## [0.5.8] - 2026-12-24
 
 ### Fixed
