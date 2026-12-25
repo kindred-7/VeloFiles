@@ -86,13 +86,19 @@ begin
     'Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow',
     'Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell',
     'Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}', AssocChanged, Failed);
+  VeloFilesCleanupShellCommand(
+    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open\command',
+    Exe,
+    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open',
+    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell',
+    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}', AssocChanged, Failed);
   if AssocChanged then
     VeloFilesSHChangeNotify($08000000, $0000, 0, 0);
   if Failed and FinalPass and not UninstallSilent then
   begin
     if VeloFilesIsChineseUI then
-      MsgBox('未能完全恢复文件夹或 Win+E 的打开方式。请确认使用的是原 Windows 账户和原安装目录。如仍无法打开资源管理器，请在 VeloFiles 的 GitHub 仓库反馈。', mbError, MB_OK)
+      MsgBox('未能完全恢复文件夹、Win+E 或桌面“此电脑”的打开方式。请确认使用的是原 Windows 账户和原安装目录。如仍无法打开资源管理器，请在 VeloFiles 的 GitHub 仓库反馈。', mbError, MB_OK)
     else
-      MsgBox('Could not restore all File Explorer shortcuts. Check that you used the original Windows account and installation folder. If Explorer still fails to open, report the issue on the VeloFiles GitHub repository.', mbError, MB_OK);
+      MsgBox('Could not restore all File Explorer and This PC shortcuts. Check that you used the original Windows account and installation folder. If Explorer still fails to open, report the issue on the VeloFiles GitHub repository.', mbError, MB_OK);
   end;
 end;

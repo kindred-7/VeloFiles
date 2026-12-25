@@ -44,6 +44,8 @@ export function SettingsGeneralSection(props: { showCard: ShowCardFn }) {
   const defaultFolderNote = signal<string | null>(null);
   const winEHandler = signal(initialShellStatus.winEHandler);
   const winENote = signal<string | null>(null);
+  const thisPcHandler = signal(initialShellStatus.thisPcHandler);
+  const thisPcNote = signal<string | null>(null);
 
   if (desktopAvailable) {
     void refreshLaunchAtLogin();
@@ -72,6 +74,21 @@ export function SettingsGeneralSection(props: { showCard: ShowCardFn }) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       winENote.set(
+        msg.includes("UNAVAILABLE") || msg.includes("unavailable")
+          ? t("settings.launcher.shellIntegrationUnavailable")
+          : msg,
+      );
+    }
+  };
+
+  const toggleThisPcHandler = (next: boolean) => {
+    thisPcNote.set(null);
+    try {
+      const applied = OsShell.setThisPcHandler(next);
+      thisPcHandler.set(applied);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      thisPcNote.set(
         msg.includes("UNAVAILABLE") || msg.includes("unavailable")
           ? t("settings.launcher.shellIntegrationUnavailable")
           : msg,
@@ -172,6 +189,22 @@ export function SettingsGeneralSection(props: { showCard: ShowCardFn }) {
                   checked={winEHandler()}
                   onChange={(e) => toggleWinEHandler(e.checked)}
                   accessibilityLabel={t("settings.launcher.winEA11y")}
+                  trackClass="w-10 rounded-full bg-muted p-0.5 checked:bg-primary"
+                  thumbClass="size-4 rounded-full bg-card shadow-xs transition-transform checked:translate-x-5"
+                />
+              }
+            />
+
+            <SettingGroupRow
+              icon="hard-drive"
+              title={t("settings.launcher.thisPcTitle")}
+              description={t("settings.launcher.thisPcDesc")}
+              note={thisPcNote()}
+              right={
+                <Switch
+                  checked={thisPcHandler()}
+                  onChange={(e) => toggleThisPcHandler(e.checked)}
+                  accessibilityLabel={t("settings.launcher.thisPcA11y")}
                   trackClass="w-10 rounded-full bg-muted p-0.5 checked:bg-primary"
                   thumbClass="size-4 rounded-full bg-card shadow-xs transition-transform checked:translate-x-5"
                 />

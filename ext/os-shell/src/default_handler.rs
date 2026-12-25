@@ -1,4 +1,5 @@
-//! Per-user Windows Shell folder handler & Win+E integration (HKCU, zero UAC, reversible).
+//! Per-user Windows Shell folder handler, Win+E and desktop "This PC" integration
+//! (HKCU, zero UAC, reversible).
 
 use nsh_core::prelude::*;
 
@@ -13,6 +14,8 @@ pub struct ShellIntegrationStatus {
     pub default_folder_handler: bool,
     /// True when HKCU routes Win+E / File Explorer taskbar icon to this executable.
     pub win_e_handler: bool,
+    /// True when HKCU routes the desktop "This PC" icon to this executable.
+    pub this_pc_handler: bool,
 }
 
 /// Canonical `HKCU\...\Run` value name written by VeloFiles on Windows.
@@ -21,10 +24,17 @@ pub(crate) const AUTOSTART_VALUE_NAME: &str = "VeloFiles";
 pub(crate) const LEGACY_AUTOSTART_VALUE_NAME: &str = "io.github.shixiaozhong.velofiles";
 /// Command-line flag passed when Windows launches VeloFiles automatically at user sign-in.
 pub(crate) const AUTOSTART_FLAG: &str = "--autostart";
+/// Command-line flag passed when Windows launches VeloFiles from the desktop "This PC" icon.
+pub(crate) const THIS_PC_FLAG: &str = "--this-pc";
 
 /// Formats the Windows `Run` registry command line for login auto-start.
 pub(crate) fn format_autostart_command(exe_path: &str) -> String {
     format!("\"{exe_path}\" {AUTOSTART_FLAG}")
+}
+
+/// Formats the Windows `shell\open\command` line for the desktop "This PC" icon.
+pub(crate) fn format_this_pc_command(exe_path: &str) -> String {
+    format!("\"{exe_path}\" {THIS_PC_FLAG}")
 }
 
 /// Extracts the leading executable path token from a Windows command line (quoted or unquoted).
@@ -96,8 +106,8 @@ pub(crate) fn is_startup_approved_disabled(bytes: &[u8]) -> bool {
 mod imp {
     use super::{
         AUTOSTART_VALUE_NAME, ShellIntegrationStatus, command_has_autostart_flag,
-        command_targets_exe, format_autostart_command, is_startup_approved_disabled,
-        is_velofiles_run_entry,
+        command_targets_exe, format_autostart_command, format_this_pc_command,
+        is_startup_approved_disabled, is_velofiles_run_entry,
     };
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -117,6 +127,8 @@ mod imp {
     const DRIVE_CMD_KEY: &str = r"Software\Classes\Drive\shell\open\command";
     const WIN_E_CMD_KEY: &str =
         r"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+    const THIS_PC_CMD_KEY: &str =
+        r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open\command";
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const STARTUP_APPROVED_RUN_KEY: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -271,11 +283,13 @@ mod imp {
         let default_folder_handler =
             command_matches_exe(read_default_reg_sz(FOLDER_CMD_KEY), &exe_path);
         let win_e_handler = command_matches_exe(read_default_reg_sz(WIN_E_CMD_KEY), &exe_path);
+        let this_pc_handler = command_matches_exe(read_default_reg_sz(THIS_PC_CMD_KEY), &exe_path);
         ShellIntegrationStatus {
             available,
             exe_path,
             default_folder_handler,
             win_e_handler,
+            this_pc_handler,
         }
     }
 
@@ -630,6 +644,31 @@ mod imp {
             Ok(false)
         }
     }
+
+    pub fn set_this_pc_handler(enabled: bool) -> Result<bool, String> {
+        let (available, exe_path) = current_exe_info();
+        if enabled {
+            if !available {
+                return Err("UNAVAILABLE: packaged release build required".to_owned());
+            }
+            write_command_key(THIS_PC_CMD_KEY, &format_this_pc_command(&exe_path))?;
+            notify_shell_assoc_changed();
+            Ok(true)
+        } else {
+            delete_key_if_exists(THIS_PC_CMD_KEY);
+            delete_key_if_exists(
+                r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open",
+            );
+            delete_key_if_exists(
+                r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell",
+            );
+            delete_key_if_exists(
+                r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+            );
+            notify_shell_assoc_changed();
+            Ok(false)
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -642,6 +681,7 @@ mod imp {
             exe_path: String::new(),
             default_folder_handler: false,
             win_e_handler: false,
+            this_pc_handler: false,
         }
     }
 
@@ -657,6 +697,10 @@ mod imp {
         Err("UNAVAILABLE: Windows only".to_owned())
     }
 
+    pub fn set_this_pc_handler(_enabled: bool) -> Result<bool, String> {
+        Err("UNAVAILABLE: Windows only".to_owned())
+    }
+
     pub fn sync_windows_launch_at_login() -> String {
         "absent".to_owned()
     }
@@ -667,6 +711,6 @@ mod imp {
 }
 
 pub use imp::{
-    launch_args, set_default_folder_handler, set_win_e_handler, set_windows_launch_at_login,
-    status, sync_windows_launch_at_login,
+    launch_args, set_default_folder_handler, set_this_pc_handler, set_win_e_handler,
+    set_windows_launch_at_login, status, sync_windows_launch_at_login,
 };

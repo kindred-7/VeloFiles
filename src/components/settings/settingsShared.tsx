@@ -54,7 +54,7 @@ export function saveSettingsTabState(tabKey: string, state: SettingsTabUiState) 
 export type ShowCardFn = (section: SettingsSectionId, keywords: string) => boolean;
 
 export const STARTUP_GROUP_KEYWORDS =
-  "startup background tray system tray minimize notification area close restore tabs session open folder default handler explorer win+e single window multi window launch login autostart silent hidden auto open window new tab default location home desktop downloads documents user 启动 后台 托盘 系统托盘 通知区域 关闭 恢复 标签页 默认 文件夹 资源管理器 单一窗口 多窗口 开机 自启动 静默 自动打开 主窗口 打开位置 主页 桌面 下载 文档 用户目录";
+  "startup background tray system tray minimize notification area close restore tabs session open folder default handler explorer win+e this pc single window multi window launch login autostart silent hidden auto open window new tab default location home desktop downloads documents user 启动 后台 托盘 系统托盘 通知区域 关闭 恢复 标签页 默认 文件夹 资源管理器 此电脑 单一窗口 多窗口 开机 自启动 静默 自动打开 主窗口 打开位置 主页 桌面 下载 文档 用户目录";
 
 export const PREVIEW_KEYWORDS =
   "file preview quick look space spacebar video audio autoplay mute muted silent loop repeat code wrap soft wrap markdown rendered source text limit size details pane 3d model webgl 文件 预览 快速预览 空格 空格键 视频 音频 自动播放 静音 循环 代码 自动换行 源码 体积 上限 详细信息 窗格 模型";

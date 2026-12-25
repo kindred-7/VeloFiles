@@ -26,7 +26,10 @@ import {
   focusedWindowId,
   globalHotkeyCombo,
   hasVisibleExplorerWindow,
+  HOME_VIEW_PATH,
   isAutostartLaunchArgs,
+  isThisPcLaunchArgs,
+  isVirtualView,
   launcherOpen,
   markPrimaryWindowSkipSessionRestore,
   minimizeToTray,
@@ -202,6 +205,8 @@ export function setupAppRuntime(options: {
   // Opening a folder must not recursively total every descendant. Roots
   // have no file name, so statEntries intentionally omits them.
   const statLaunchTarget = async (path: string) => {
+    // Virtual views (Home/This PC, Settings, Recycle Bin) have no filesystem entry to stat.
+    if (isVirtualView(path)) return { path, parentPath: "", isDir: true };
     const parentPath = FileSystem.parentDir(path);
     if (!parentPath) return { path, parentPath, isDir: true };
     const [entry] = await FileSystem.statEntries([path]);
@@ -210,7 +215,11 @@ export function setupAppRuntime(options: {
   };
 
   const startShellSelectionCapture = (target: LaunchTarget): Promise<string[]> | null => {
-    if (target.select || typeof OsShell.captureShellSelection !== "function") {
+    if (
+      target.select ||
+      isVirtualView(target.path) ||
+      typeof OsShell.captureShellSelection !== "function"
+    ) {
       return null;
     }
     return Promise.resolve(OsShell.captureShellSelection(target.path)).catch(() => []);
@@ -324,6 +333,10 @@ export function setupAppRuntime(options: {
     }
   };
 
+  // The desktop "This PC" handler starts VeloFiles with `--this-pc`, which opens the Home view.
+  const launchTargetForArgs = (args: readonly string[], cwd: string): LaunchTarget | null =>
+    isThisPcLaunchArgs(args) ? { path: HOME_VIEW_PATH, select: false } : parseLaunchTarget(args, cwd);
+
   // Handle cold-start CLI arguments (e.g. `VeloFiles.exe /select,"C:\dir\file.txt"` or folder path).
   const initialLaunchArgs =
     options.initialLaunchArgs ??
@@ -338,7 +351,7 @@ export function setupAppRuntime(options: {
   if (initialVirtualShellTarget) {
     forwardVirtualShellNamespace(initialVirtualShellTarget);
   } else {
-    const initialLaunchTarget = parseLaunchTarget(initialLaunchArgs, FileSystem.currentDir());
+    const initialLaunchTarget = launchTargetForArgs(initialLaunchArgs, FileSystem.currentDir());
     if (initialLaunchTarget) {
       markPrimaryWindowSkipSessionRestore();
       applyLaunchTargetInActiveWindow(initialLaunchTarget, true);
@@ -363,7 +376,7 @@ export function setupAppRuntime(options: {
       forwardVirtualShellNamespace(virtualTarget);
       return;
     }
-    const launchTarget = parseLaunchTarget(args, cwd);
+    const launchTarget = launchTargetForArgs(args, cwd);
     if (!launchTarget && isAutostartLaunchArgs(args) && !autostartOpenWindow()) {
       relaunch.suppressNextReopen();
       return;

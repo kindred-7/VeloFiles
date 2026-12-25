@@ -449,7 +449,8 @@ impl OsShell {
         }
     }
 
-    /// Queries whether VeloFiles is registered in HKCU as the default folder handler / Win+E handler.
+    /// Queries whether VeloFiles is registered in HKCU as the default folder handler,
+    /// Win+E handler, or desktop "This PC" handler.
     pub fn shell_integration_status() -> ShellIntegrationStatus {
         default_handler::status()
     }
@@ -483,6 +484,11 @@ impl OsShell {
     /// Registers or unregisters VeloFiles in HKCU for Win+E and File Explorer icon launches (zero UAC).
     pub fn set_win_e_handler(enabled: bool) -> Result<bool, String> {
         default_handler::set_win_e_handler(enabled)
+    }
+
+    /// Registers or unregisters VeloFiles in HKCU for the desktop "This PC" icon (zero UAC).
+    pub fn set_this_pc_handler(enabled: bool) -> Result<bool, String> {
+        default_handler::set_this_pc_handler(enabled)
     }
 
     /// Queries Windows `HKCU\...\Run` auto-start state for VeloFiles and migrates any enabled

@@ -140,6 +140,14 @@ export function isAutostartLaunchArgs(args: readonly string[]): boolean {
   });
 }
 
+/**
+ * Returns true when Windows launched VeloFiles through the desktop "This PC" handler
+ * (`--this-pc`, written by `OsShell.setThisPcHandler`), which must open the Home view.
+ */
+export function isThisPcLaunchArgs(args: readonly string[]): boolean {
+  return args.some((raw) => stripSurroundingQuotes(raw).toLowerCase() === "--this-pc");
+}
+
 export interface LaunchTarget {
   path: string;
   /** True when `/select` or `--select` was passed, so even a directory should be selected inside its parent. */
