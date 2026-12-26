@@ -140,12 +140,27 @@ export function isAutostartLaunchArgs(args: readonly string[]): boolean {
   });
 }
 
+/** CLI flag written by the desktop "This PC" shell verb registered by `OsShell.setThisPcHandler`. */
+const THIS_PC_LAUNCH_FLAG = "--this-pc";
+/** Windows "This PC" shell namespace CLSID, passed by `Folder\shell\open\command` launches. */
+const THIS_PC_SHELL_CLSID = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+
+/** Returns true when `rawArg` names the Windows "This PC" namespace item. */
+function isThisPcShellArg(rawArg: string): boolean {
+  const cleaned = stripSurroundingQuotes(rawArg);
+  return (
+    cleaned.toLowerCase() === THIS_PC_LAUNCH_FLAG ||
+    cleaned.toUpperCase() === THIS_PC_SHELL_CLSID
+  );
+}
+
 /**
- * Returns true when Windows launched VeloFiles through the desktop "This PC" handler
- * (`--this-pc`, written by `OsShell.setThisPcHandler`), which must open the Home view.
+ * Returns true when Windows launched VeloFiles for the desktop "This PC" icon, either through the
+ * registered shell verb (`--this-pc`) or with the This PC namespace CLSID. Either way the Home view
+ * must open instead of forwarding the target to Windows Explorer.
  */
 export function isThisPcLaunchArgs(args: readonly string[]): boolean {
-  return args.some((raw) => stripSurroundingQuotes(raw).toLowerCase() === "--this-pc");
+  return args.some(isThisPcShellArg);
 }
 
 export interface LaunchTarget {
@@ -199,6 +214,8 @@ export function parseVirtualShellNamespaceArg(args: readonly string[]): string |
     }
     if (arg.startsWith("-") || arg.startsWith("/")) continue;
     const cleaned = stripSurroundingQuotes(arg);
+    // "This PC" opens as the VeloFiles Home view, so it is never forwarded to Windows Explorer.
+    if (isThisPcShellArg(cleaned)) return null;
     if (isWindowsShellNamespacePath(cleaned)) {
       return cleaned;
     }

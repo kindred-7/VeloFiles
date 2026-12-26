@@ -333,7 +333,7 @@ export function setupAppRuntime(options: {
     }
   };
 
-  // The desktop "This PC" handler starts VeloFiles with `--this-pc`, which opens the Home view.
+  // Launches for the desktop "This PC" icon open the Home view instead of Windows Explorer.
   const launchTargetForArgs = (args: readonly string[], cwd: string): LaunchTarget | null =>
     isThisPcLaunchArgs(args) ? { path: HOME_VIEW_PATH, select: false } : parseLaunchTarget(args, cwd);
 
