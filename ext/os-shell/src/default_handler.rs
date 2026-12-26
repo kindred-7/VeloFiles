@@ -32,7 +32,7 @@ pub(crate) fn format_autostart_command(exe_path: &str) -> String {
     format!("\"{exe_path}\" {AUTOSTART_FLAG}")
 }
 
-/// Formats the Windows `shell\open\command` line for the desktop "This PC" icon.
+/// Formats the Windows shell verb command line for the desktop "This PC" icon.
 pub(crate) fn format_this_pc_command(exe_path: &str) -> String {
     format!("\"{exe_path}\" {THIS_PC_FLAG}")
 }
@@ -127,8 +127,16 @@ mod imp {
     const DRIVE_CMD_KEY: &str = r"Software\Classes\Drive\shell\open\command";
     const WIN_E_CMD_KEY: &str =
         r"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+    // Double-clicking the desktop "This PC" item runs its DEFAULT shell verb, and the `open` verb
+    // is supplied by the namespace extension itself, so `shell\open\command` is never consulted.
+    // Register a dedicated verb and name it as the default instead.
+    const THIS_PC_VERB: &str = "velofiles";
+    const THIS_PC_SHELL_KEY: &str =
+        r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell";
+    const THIS_PC_VERB_KEY: &str =
+        r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\velofiles";
     const THIS_PC_CMD_KEY: &str =
-        r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open\command";
+        r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\velofiles\command";
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const STARTUP_APPROVED_RUN_KEY: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -651,17 +659,19 @@ mod imp {
             if !available {
                 return Err("UNAVAILABLE: packaged release build required".to_owned());
             }
-            write_command_key(THIS_PC_CMD_KEY, &format_this_pc_command(&exe_path))?;
+            write_named_reg_sz(THIS_PC_CMD_KEY, "", &format_this_pc_command(&exe_path))?;
+            write_named_reg_sz(THIS_PC_VERB_KEY, "", "VeloFiles")?;
+            write_named_reg_sz(THIS_PC_SHELL_KEY, "", THIS_PC_VERB)?;
             notify_shell_assoc_changed();
             Ok(true)
         } else {
+            // Only drop the default verb when it is ours, then prune the keys we created.
+            if read_default_reg_sz(THIS_PC_SHELL_KEY).as_deref() == Some(THIS_PC_VERB) {
+                delete_named_reg_value(THIS_PC_SHELL_KEY, "");
+            }
             delete_key_if_exists(THIS_PC_CMD_KEY);
-            delete_key_if_exists(
-                r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open",
-            );
-            delete_key_if_exists(
-                r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell",
-            );
+            delete_key_if_exists(THIS_PC_VERB_KEY);
+            delete_key_if_exists(THIS_PC_SHELL_KEY);
             delete_key_if_exists(
                 r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
             );

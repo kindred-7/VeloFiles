@@ -54,6 +54,23 @@ begin
     RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Parent3);
 end;
 
+procedure VeloFilesRestoreThisPcDefaultVerb(var Changed, Failed: Boolean);
+var
+  ShellKey, Verb: String;
+begin
+  ShellKey := 'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell';
+  if not RegQueryStringValue(HKEY_CURRENT_USER, ShellKey, '', Verb) then
+    Exit;
+  if CompareText(Verb, 'velofiles') <> 0 then
+    Exit;
+  if RegDeleteValue(HKEY_CURRENT_USER, ShellKey, '') then
+    Changed := True
+  else begin
+    Failed := True;
+    Log('Could not clear the This PC default verb: ' + ShellKey);
+  end;
+end;
+
 procedure VeloFilesRestoreExplorer(FinalPass: Boolean);
 var
   Exe: String;
@@ -86,10 +103,12 @@ begin
     'Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow',
     'Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell',
     'Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}', AssocChanged, Failed);
+  // Clear the default verb first so `shell` becomes deletable when we own it.
+  VeloFilesRestoreThisPcDefaultVerb(AssocChanged, Failed);
   VeloFilesCleanupShellCommand(
-    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open\command',
+    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\velofiles\command',
     Exe,
-    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\open',
+    'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\velofiles',
     'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell',
     'Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}', AssocChanged, Failed);
   if AssocChanged then
