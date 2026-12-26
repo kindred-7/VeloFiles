@@ -25,8 +25,7 @@ pub(crate) mod imp {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, OnceLock};
 
-    use windows::Win32::Foundation::{BOOL, HANDLE, HWND, LPARAM};
-    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::Foundation::{BOOL, HANDLE, HWND, LPARAM, WPARAM};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
         SHChangeNotification_Lock, SHChangeNotification_Unlock, SHChangeNotifyEntry,
@@ -72,13 +71,15 @@ pub(crate) mod imp {
 
     /// Handles one `WM_SHELL_NOTIFY` delivery on the STA thread: locks the
     /// notification, converts rename events to path pairs, and queues them.
-    pub(crate) fn handle_change_notify(lp: LPARAM) {
+    /// With `SHCNRF_NewDelivery` the message's `wp` is the change handle and
+    /// `lp` the process ID of the sender, matching `SHChangeNotification_Lock`.
+    pub(crate) fn handle_change_notify(wp: WPARAM, lp: LPARAM) {
         unsafe {
             let mut pidls: *mut *mut ITEMIDLIST = std::ptr::null_mut();
             let mut event: i32 = 0;
             let lock = SHChangeNotification_Lock(
-                HANDLE(lp.0 as *mut std::ffi::c_void),
-                GetCurrentProcessId(),
+                HANDLE(wp.0 as *mut std::ffi::c_void),
+                lp.0 as u32,
                 Some(&mut pidls as *mut *mut *mut ITEMIDLIST),
                 Some(&mut event),
             );

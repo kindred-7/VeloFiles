@@ -53,7 +53,7 @@ mod imp {
             return LRESULT(0);
         }
         if msg == crate::shell_notify::imp::WM_SHELL_NOTIFY {
-            crate::shell_notify::imp::handle_change_notify(lp);
+            crate::shell_notify::imp::handle_change_notify(wp, lp);
             return LRESULT(0);
         }
         let hooked = MENU_HOOK.with(|h| h.borrow().as_ref().and_then(|f| f(msg, wp, lp)));
