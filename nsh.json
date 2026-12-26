@@ -1,8 +1,8 @@
 {
   "name": "VeloFiles",
   "id": "io.github.shixiaozhong.velofiles",
-  "version": "0.5.9",
-  "build": 17,
+  "version": "0.5.10",
+  "build": 18,
   "icon": "assets/icon.png",
   "singleInstance": true,
   "updater": {

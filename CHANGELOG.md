@@ -5,6 +5,14 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.10] - 2026-12-26
+
+### Fixed
+- **Crashes when other apps rename or move files** — A rename or move performed outside VeloFiles could unexpectedly close the app. These shell notifications are now handled correctly.
+- **Desktop This PC toggle** — Double-clicking the This PC icon now reliably opens VeloFiles: the previous registration was never consulted for double-clicks. Turning the toggle off or uninstalling restores Windows File Explorer cleanly.
+- **This PC launches** — Opening the This PC location from Windows now shows the VeloFiles Home view instead of bouncing to a Windows File Explorer window.
+- **Address bar** — The current breadcrumb segment fills the remaining space, keeping long path names truncated inside the bar.
+
 ## [0.5.9] - 2026-12-25
 
 ### Added
