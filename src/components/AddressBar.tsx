@@ -148,7 +148,7 @@ export function computeBreadcrumbLayout(
     const isCurrent = origIdx === lastIdx;
     return {
       segment,
-      maxTextWidth: isCurrent ? Math.min(Math.max(currentMaxText, remainingForCurrent), remainingForCurrent) : ancestorMaxText,
+      maxTextWidth: isCurrent ? Math.min(currentMaxText, remainingForCurrent) : ancestorMaxText,
       isCurrent,
     };
   });
@@ -224,15 +224,22 @@ function BreadcrumbButton(props: { item: () => VisibleBreadcrumbSegment }) {
       }}
       accessibilityLabel={t("addressBar.navigateTo", { label: segment().label })}
       onPress={() => navigate(segment().path)}
-      style={{ maxWidth: props.item().maxTextWidth + 18 }}
-      class={`h-6 min-w-0 overflow-hidden items-center justify-center rounded-full px-2 active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${MOTION_CLASSES.hoverWash} ${
+      style={{
+        flexShrink: 1,
+        minWidth: 0,
+        ...(props.item().isCurrent
+          ? {}
+          : { maxWidth: props.item().maxTextWidth + BREADCRUMB_BTN_PAD_W }),
+      }}
+      class={`h-6 min-w-0 overflow-hidden items-center justify-center rounded-full px-2 active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${
+        props.item().isCurrent ? "flex-1" : ""
+      } ${MOTION_CLASSES.hoverWash} ${
         hovered() ? "bg-primary/15" : "hover:bg-muted"
       }`}
     >
       <TruncatedText
         text={segment().label}
-        knownWidth={props.item().maxTextWidth}
-        class={`truncate text-xs font-medium ${hovered() ? "text-primary" : "text-foreground"}`}
+        class={`min-w-0 flex-1 truncate text-xs font-medium ${hovered() ? "text-primary" : "text-foreground"}`}
       />
     </BaseButton>
   );
