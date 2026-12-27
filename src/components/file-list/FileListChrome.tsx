@@ -1,5 +1,5 @@
 import type { InputRef } from "nsh";
-import { cleanup, keymap, signal, View } from "nsh";
+import { cleanup, computed, keymap, signal, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { FileEntry } from "explorer-fs";
 import { folderTitleFromPath, type SortKey } from "../../format";
@@ -42,7 +42,8 @@ import {
   type GridIconSize,
   type PaneId,
 } from "../../store";
-import { ContextMenu, Icon, IconButton, Input, MenuItem, MOTION_CLASSES, Text } from "../../ui";
+import { ContextMenu, Icon, IconButton, Input, MenuItem, MOTION_CLASSES, Text, TruncatedText } from "../../ui";
+import { computeBreadcrumbLayout } from "../AddressBar";
 
 function ColumnResizeHandle(props: {
   col: DetailsColumnKey;
@@ -327,13 +328,11 @@ export function DualPaneHeader(props: { pane: PaneId }) {
   };
 
   const allSegs = () => panePathSegments(pane());
-  const visibleSegs = () => {
-    const segs = allSegs();
-    return segs.length > 2 ? segs.slice(segs.length - 2) : segs;
-  };
+  const pillWidth = signal(0);
+  const crumbLayout = computed(() => computeBreadcrumbLayout(allSegs(), pillWidth()));
   const hiddenParentPath = () => {
-    const segs = allSegs();
-    return segs.length > 2 ? segs[segs.length - 3].path : null;
+    const hidden = crumbLayout().hidden;
+    return hidden.length > 0 ? hidden[hidden.length - 1].path : null;
   };
   const isGrid = () => paneViewMode(pane()) === "grid";
 
@@ -394,7 +393,15 @@ export function DualPaneHeader(props: { pane: PaneId }) {
         <If
           when={editing()}
           else={
-            <View class="h-6 flex-row items-center overflow-hidden rounded-md border border-border/70 bg-card/80 px-1.5">
+            <View
+              onLayout={(e) => {
+                const w = Math.round(e.bounds.size.width);
+                if (w > 0 && Math.abs(w - pillWidth()) >= 2) {
+                  pillWidth.set(w);
+                }
+              }}
+              class="h-6 flex-row items-center overflow-hidden rounded-md border border-border/70 bg-card/80 px-1.5"
+            >
               <If
                 when={allSegs().length > 0}
                 else={
@@ -426,29 +433,33 @@ export function DualPaneHeader(props: { pane: PaneId }) {
                       </View>
                     )}
                   </If>
-                  <Each of={visibleSegs()} key={(seg) => seg.path}>
-                    {(seg, idx) => (
-                      <View class="flex-row items-center min-w-0">
+                  <Each of={crumbLayout().visible} key={(item) => item.segment.path}>
+                    {(item, idx) => (
+                      <View class="shrink min-w-0 flex-row items-center">
                         <If when={idx() > 0}>
                           <Icon name="chevron-right" size={11} tone="muted" />
                         </If>
                         <BaseButton
                           accessibilityLabel={t("fileList.paneSegment", {
                             pane: pane(),
-                            label: seg().label,
+                            label: item().segment.label,
                           })}
-                          onPress={() => navigate(seg().path, pane())}
-                          class="h-6 max-w-28 items-center justify-center rounded px-1 hover:bg-muted active:bg-accent"
+                          onPress={() => navigate(item().segment.path, pane())}
+                          style={{
+                            flexShrink: 1,
+                            minWidth: 0,
+                            maxWidth: item().maxTextWidth + 10,
+                          }}
+                          class="h-6 min-w-0 flex-row items-center justify-center overflow-hidden rounded px-1 hover:bg-muted active:bg-accent"
                         >
-                          <Text
-                            class={`truncate text-xs ${
-                              idx() === visibleSegs().length - 1 && isActive()
+                          <TruncatedText
+                            text={item().segment.label}
+                            class={`min-w-0 flex-1 truncate text-xs ${
+                              item().isCurrent && isActive()
                                 ? "font-semibold text-foreground"
                                 : "text-muted-foreground"
                             }`}
-                          >
-                            {seg().label}
-                          </Text>
+                          />
                         </BaseButton>
                       </View>
                     )}

@@ -89,7 +89,9 @@ export interface BreadcrumbLayoutResult {
 const BREADCRUMB_CHEVRON_W = 16;
 const BREADCRUMB_BTN_PAD_W = 18;
 const BREADCRUMB_OVERFLOW_BTN_W = 36;
-const BREADCRUMB_EDIT_RESERVE_W = 36;
+// Space kept for the click-to-edit filler at the row's end; it yields to the
+// segments (its own minimum is `min-w-4`), so the reserve matches that.
+const BREADCRUMB_EDIT_RESERVE_W = 20;
 
 /**
  * Windows Explorer-style breadcrumb layout: caps overly long folder names with ellipsis and
@@ -103,8 +105,10 @@ export function computeBreadcrumbLayout(
     return { hidden: [], visible: [] };
   }
 
+  // The budget never exceeds the container: a floored budget over-packs segments
+  // into narrow containers and the right end is hard-cut instead of ellipsized.
   const budget = Math.max(
-    120,
+    0,
     (containerWidth > 0 ? containerWidth : 520) - BREADCRUMB_EDIT_RESERVE_W,
   );
   const ancestorMaxText = Math.min(148, Math.max(64, Math.floor(budget * 0.34)));
@@ -141,7 +145,9 @@ export function computeBreadcrumbLayout(
   const nonCurrentUsed =
     (hidden.length > 0 ? BREADCRUMB_OVERFLOW_BTN_W : 0) +
     (usedWidth - cappedTextWidths[lastIdx]);
-  const remainingForCurrent = Math.max(64, budget - nonCurrentUsed);
+  // The current segment gets what the budget allows, never below a 12pt floor
+  // that fits an ellipsis glyph (the edit filler's reserve absorbs that much).
+  const remainingForCurrent = Math.max(12, budget - nonCurrentUsed);
 
   const visible: VisibleBreadcrumbSegment[] = visibleSlice.map((segment, relIdx) => {
     const origIdx = firstVisibleIdx + relIdx;
@@ -227,11 +233,13 @@ function BreadcrumbButton(props: { item: () => VisibleBreadcrumbSegment }) {
       style={{
         flexShrink: 1,
         minWidth: 0,
-        ...(props.item().isCurrent
-          ? {}
-          : { maxWidth: props.item().maxTextWidth + BREADCRUMB_BTN_PAD_W }),
+        // Cap the current segment too: `flex-1` + `truncate` alone never
+        // truncates (NSH lays an unrowed button out in a column, and a
+        // content-width Text never ellipsizes), so the computed width is the
+        // fallback that keeps long names inside the bar.
+        maxWidth: props.item().maxTextWidth + BREADCRUMB_BTN_PAD_W,
       }}
-      class={`h-6 min-w-0 overflow-hidden items-center justify-center rounded-full px-2 active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${
+      class={`flex-row h-6 min-w-0 overflow-hidden items-center justify-center rounded-full px-2 active:bg-accent focus-visible:outline-2 focus-visible:outline-ring ${
         props.item().isCurrent ? "flex-1" : ""
       } ${MOTION_CLASSES.hoverWash} ${
         hovered() ? "bg-primary/15" : "hover:bg-muted"
@@ -531,7 +539,7 @@ export function AddressBar(props: {
                     breadcrumbWidth.set(w);
                   }
                 }}
-                class="h-7 flex-row items-center overflow-hidden"
+                class="h-7 min-w-0 shrink flex-row items-center overflow-hidden"
               >
                 <If
                   when={
@@ -540,7 +548,7 @@ export function AddressBar(props: {
                     isLinuxView(currentPath())
                   }
                   else={
-                    <View class="flex-row items-center gap-0.5 overflow-hidden">
+                    <View class="min-w-0 shrink flex-row items-center gap-0.5 overflow-hidden">
                       <If when={breadcrumbLayout().hidden.length > 0}>
                         <View class="flex-row items-center shrink-0">
                           <View class="px-0.5">
@@ -572,7 +580,7 @@ export function AddressBar(props: {
                       </If>
                       <Each of={breadcrumbLayout().visible} key={(item) => item.segment.path}>
                         {(item) => (
-                          <View class="flex-row items-center min-w-0">
+                          <View class="shrink min-w-0 flex-row items-center">
                             <View class="px-0.5 shrink-0">
                               <Icon name="chevron-right" size={12} tone="muted" />
                             </View>
@@ -647,7 +655,7 @@ export function AddressBar(props: {
                 <BaseButton
                   accessibilityLabel={t("addressBar.editPath")}
                   onPress={startPathEdit}
-                  class="flex-1 h-full min-w-8"
+                  class="flex-1 h-full min-w-4"
                 />
               </View>
             }
@@ -702,7 +710,7 @@ export function AddressBar(props: {
           <View
             class={`${
               quickSearchEnabled() ? "w-64" : "w-44"
-            } flex-row items-center gap-1.5 ps-1`}
+            } shrink min-w-0 max-w-[38%] flex-row items-center gap-1.5 ps-1`}
           >
             <Icon
               name={
@@ -780,14 +788,14 @@ export function AddressBar(props: {
                   />
                 }
                 onPress={() => toggleSearchScope()}
-                class={`min-h-6 shrink-0 flex-row items-center rounded-full px-2 py-0.5 focus-visible:outline-none ${
+                class={`min-h-6 shrink min-w-0 max-w-[32%] flex-row items-center rounded-full px-2 py-0.5 focus-visible:outline-none ${
                   searchScope() === "global"
                     ? "bg-primary/15"
                     : "bg-muted/80 hover:bg-muted"
                 }`}
               >
                 <Text
-                  class={`text-[11px] font-medium ${
+                  class={`min-w-0 truncate text-[11px] font-medium ${
                     searchScope() === "global" ? "text-primary" : "text-muted-foreground"
                   }`}
                 >
