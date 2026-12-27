@@ -5,6 +5,12 @@ All notable changes to **VeloFiles** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.11] - 2026-12-28
+
+### Fixed
+- **Address bar in narrow windows** — The current breadcrumb segment now truncates with an ellipsis instead of running past the window edge and pushing the search box and the dual-pane/details buttons out of view. Long folder names cap at the computed width like the ancestor segments, and the search box gives ground in narrow bars so everything stays visible.
+- **Dual pane header overlap** — Pane-header breadcrumb segments no longer paint over one another in narrow panes: long names ellipsize inside their own segment instead of spilling onto their neighbours.
+
 ## [0.5.10] - 2026-12-26
 
 ### Fixed
